@@ -384,6 +384,14 @@
     #wallControls { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:10px 0; font-size:14px }
     #wallControls input { width:auto; color-scheme:dark; padding:5px }
     #wallStatus { color:#b6cadf }
+    .pickingSummary { margin:10px 0; padding:8px 12px; background:#0b1726; border:1px solid #385066; border-radius:8px; font-size:14px }
+    .pickingSummary summary { color:#67d9ff; cursor:pointer; font-weight:600 }
+    .pickingSummary > div { max-height:22vh; overflow:auto }
+    .pickingSummary > div > div { color:#5eead4; margin-top:10px }
+    .pickingSummary table { width:100%; border-collapse:collapse; table-layout:fixed }
+    .pickingSummary :is(th,td) { text-align:left; padding:4px 0; border-bottom:1px solid #25394c }
+    .pickingSummary th { color:#b6cadf; font-weight:normal }
+    .pickingSummary :is(th,td):last-child { width:28%; text-align:right; font-variant-numeric:tabular-nums }
     #recordGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
     #recordGrid a { display:block; color:#67d9ff; margin:6px 0 }
     #recordGrid iframe { width:100%; height:36dvh; border:none; background:#101821 }
@@ -429,11 +437,13 @@
       <button class="primary">Знайти</button>
     </form>
     <output aria-live="polite"></output>
+    <div id="historyTotals"></div>
     <ol></ol>
   </dialog>
   <dialog id="routeDialog" class="action-dialog" aria-labelledby="routeTitle">
     <header><strong id="routeTitle"></strong><form method="dialog"><button>Закрити</button></form></header>
     <p id="routeSummary"></p>
+    <div id="routeTotals"></div>
     <div id="routePlayback"></div>
     <ol id="routeList"></ol>
     <small id="routeNote"></small>
@@ -457,6 +467,7 @@
       <button type="button" data-media="pause">Ⅱ Пауза для всіх</button>
     </form>
     <small id="wallStatus" role="status"></small>
+    <div id="wallTotals"></div>
     <div id="recordGrid"></div>
     <small>Якщо відео не завантажується, відкрийте запис за назвою камери в новій вкладці.</small>
   </dialog>
@@ -1492,8 +1503,8 @@
         }
       });
 
-      const openHistory = createPalletHistory(resolveWorkerPlace, (barcode, previous, current) => {
-        showRouteCameras({name:'Палета ' + barcode}, staff.palletTrip(previous, current));
+      const openHistory = createPalletHistory(resolveWorkerPlace, (barcode, previous, current, events) => {
+        showRouteCameras({name:'Палета ' + barcode}, staff.palletTrip(previous, current), events);
       });
       document.getElementById('openHistory').onclick = () => openHistory();
       const palletMenu = document.getElementById('palletMenu');
@@ -1517,7 +1528,10 @@
         palletMenu.style.top = Math.max(0, Math.min(y, innerHeight - palletMenu.offsetHeight)) + 'px';
       }
 
-      function showRouteCameras(person, trip = staff.lastTrip(person)) {
+      function showRouteCameras(person, trip = staff.lastTrip(person), events = []) {
+        const selected = events.filter(event => event === trip.previous || event === trip.current);
+        renderPalletSummary(document.getElementById('routeTotals'), selected,
+          selected.length === 1 ? 'Збирання під час події' : 'Збирання на ділянці маршруту');
         const dialog = document.getElementById('routeDialog');
         const list = document.getElementById('routeList');
         const summary = document.getElementById('routeSummary');
@@ -1564,10 +1578,10 @@
         const grouped = validTimes && trip.route.length > 0;
         const groups = grouped ? recordingGroups(matches, trip.route.length, start, end) : [{hits:matches}];
         if (validTimes && matches.length && !grouped) {
-          playback.append(recordingButton('Переглянути разом', matches, start, end));
+          playback.append(recordingButton('Переглянути разом', matches, start, end, events));
         }
         if (grouped && matches.length) {
-          playback.append(recordingButton('Весь маршрут', matches, start, end));
+          playback.append(recordingButton('Весь маршрут', matches, start, end, events));
           const hint = document.createElement('p');
           hint.textContent = 'Групи за хвилинами від старту (місцевий час браузера). Перша поява в кадрі оцінена за рівномірного руху.';
           playback.append(hint);
@@ -1578,7 +1592,7 @@
             heading.className = 'timeGroup';
             const label = document.createElement('span');
             label.textContent = recordingPeriod(group.start, group.end);
-            heading.append(label, recordingButton('Переглянути разом', group.hits, group.start, group.end));
+            heading.append(label, recordingButton('Переглянути разом', group.hits, group.start, group.end, events));
             list.append(heading);
           }
           for (const {cam, distance} of group.hits) {

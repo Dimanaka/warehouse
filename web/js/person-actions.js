@@ -23,13 +23,74 @@ async function warehouseRequest(action, payload) {
 function palletEvents(response, resolveCell) {
   const rows = response?.data ?? response;
   if (!Array.isArray(rows)) throw new Error('Очікувався список подій палети.');
-  return rows.map(row => {
+  const events = new Map();
+  for (const row of rows) {
     const code = String(row?.cell_id ?? '').trim();
     const time = formatPersonEvent(row?.date_event);
     const stamp = time ? Date.parse(row.date_event) : NaN;
-    return {code, cell:code ? resolveCell(code) : null, time, stamp};
-  }).sort((a,b) => (Number.isFinite(a.stamp) ? a.stamp : Infinity) -
+    const key = code && Number.isFinite(stamp) ? JSON.stringify([code, stamp]) : Symbol();
+    if (!events.has(key)) {
+      events.set(key, {code, cell:code ? resolveCell(code) : null, time, stamp, items:[]});
+    }
+    const [doc, worker, good] = [row?.pallet, row?.worker, row?.good].map(v => String(v ?? '').trim());
+    const raw = String(row?.qty ?? '').trim().replace(',', '.');
+    const qty = raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
+    if (doc || worker || good || qty !== null) events.get(key).items.push({doc, worker, good, qty});
+  }
+  return [...events.values()].sort((a,b) => (Number.isFinite(a.stamp) ? a.stamp : Infinity) -
                    (Number.isFinite(b.stamp) ? b.stamp : Infinity));
+}
+
+function groupedPalletItems(events) {
+  const groups = new Map();
+  for (const event of events) {
+    for (const {doc, worker, good, qty} of event.items) {
+      const key = JSON.stringify([doc, worker]);
+      if (!groups.has(key)) groups.set(key, {doc, worker, goods:new Map()});
+      const goods = groups.get(key).goods;
+      if (!goods.has(good)) goods.set(good, {total:0, known:0, missing:false});
+      const item = goods.get(good);
+      if (qty === null) item.missing = true;
+      else {
+        item.total += qty;
+        item.known++;
+      }
+    }
+  }
+  return [...groups.values()];
+}
+
+function renderPalletSummary(container, events, title) {
+  container.replaceChildren();
+  const groups = groupedPalletItems(events);
+  if (!groups.length) return;
+  const details = document.createElement('details');
+  details.className = 'pickingSummary';
+  details.open = true;
+  const summary = document.createElement('summary');
+  summary.textContent = title;
+  const body = document.createElement('div');
+  for (const {doc, worker, goods} of groups) {
+    const heading = document.createElement('div');
+    heading.textContent = 'Документ ' + (doc || '—') + ' · Працівник ' + (worker || '—');
+    const table = document.createElement('table');
+    const header = table.createTHead().insertRow();
+    for (const text of ['Товар', 'Кількість']) {
+      const th = document.createElement('th');
+      th.textContent = text;
+      header.append(th);
+    }
+    const rows = table.createTBody();
+    for (const [name, item] of goods) {
+      const tr = rows.insertRow();
+      tr.insertCell().textContent = name || '—';
+      tr.insertCell().textContent = item.known
+        ? item.total.toLocaleString('uk-UA', {maximumFractionDigits:9}) + (item.missing ? ' + ?' : '') : '—';
+    }
+    body.append(heading, table);
+  }
+  details.append(summary, body);
+  container.append(details);
 }
 
 function createPalletHistory(resolveCell, showTrip) {
@@ -38,12 +99,14 @@ function createPalletHistory(resolveCell, showTrip) {
   const input = form.elements.pallet;
   const status = dialog.querySelector('output');
   const list = dialog.querySelector('ol');
+  const totals = document.getElementById('historyTotals');
   let request = 0;
   dialog.onclose = () => { request++; };
   form.onsubmit = async event => {
     event.preventDefault();
     const id = ++request;
     const pallet = input.value.trim();
+    totals.replaceChildren();
     list.replaceChildren();
     status.textContent = pallet ? 'Завантаження…' : 'Введіть штрихкод палети.';
     if (!pallet) return;
@@ -51,6 +114,7 @@ function createPalletHistory(resolveCell, showTrip) {
       const response = await warehouseRequest('history', {type_request:'get_history_info', pallet});
       if (id !== request || !dialog.open) return;
       const events = palletEvents(response, resolveCell);
+      renderPalletSummary(totals, events, 'Збирання за всю історію палети');
       status.textContent = 'Палета ' + pallet + (events.length ? ' · Подій: ' + events.length : ' · Подій не знайдено');
       for (const [index, current] of events.entries()) {
         const row = document.createElement('li');
@@ -62,7 +126,7 @@ function createPalletHistory(resolveCell, showTrip) {
         function addButton(text, previous) {
           const button = document.createElement('button');
           button.textContent = text;
-          button.onclick = () => showTrip(pallet, previous, current);
+          button.onclick = () => showTrip(pallet, previous, current, events);
           row.append(button);
         }
         if (current.cell && Number.isFinite(current.stamp)) {
@@ -79,6 +143,7 @@ function createPalletHistory(resolveCell, showTrip) {
     }
   };
   return (code = '') => {
+    totals.replaceChildren();
     list.replaceChildren();
     status.textContent = '';
     input.value = code;

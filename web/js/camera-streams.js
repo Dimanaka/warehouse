@@ -97,19 +97,27 @@ function recordingPeriod(start, end) {
   return format(start) + ' – ' + format(end);
 }
 
-function recordingButton(label, hits, start, end) {
+function recordingButton(label, hits, start, end, events = []) {
   const recordings = hits.map(({cam}) => ({cam, url:cameraRecordingUrl(cam.id, start, end)}))
     .filter(item => item.url);
   const button = document.createElement('button');
   button.textContent = label + ' (' + recordings.length + '/' + hits.length + ')';
   button.disabled = !recordings.length;
-  button.onclick = () => showRecordings(recordings, start, end);
+  button.onclick = () => showRecordings(recordings, start, end, events);
   return button;
 }
 
-function showRecordings(recordings, start, end) {
+function showRecordings(recordings, start, end, events = []) {
   const wall = document.getElementById('recordWall');
   const grid = document.getElementById('recordGrid');
+  const totals = document.getElementById('wallTotals');
+  function updateTotals() {
+    const expanded = totals.querySelector('details')?.open ?? true;
+    const selected = events.filter(event => event.stamp >= left && event.stamp <= right);
+    renderPalletSummary(totals, selected, 'Збирання за час запису');
+    if (totals.firstElementChild) totals.firstElementChild.open = expanded;
+    else if (events.length && !selected.length) totals.textContent = 'У цьому інтервалі немає подій палети.';
+  }
   const prev = document.getElementById('wallPrev');
   const next = document.getElementById('wallNext');
   const size = 4;
@@ -128,6 +136,7 @@ function showRecordings(recordings, start, end) {
     }
     left = a;
     right = b;
+    updateTotals();
     render();
   }
   controls.onsubmit = event => {
@@ -183,10 +192,12 @@ function showRecordings(recordings, start, end) {
   prev.onclick = () => { page--; render(); };
   next.onclick = () => { page++; render(); };
   wall.onclose = () => {
+    totals.replaceChildren();
     grid.replaceChildren();
     controls.onclick = controls.onsubmit = null;
     prev.onclick = next.onclick = null;
   };
   render();
+  updateTotals();
   wall.showModal();
 }
