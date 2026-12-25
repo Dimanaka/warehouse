@@ -369,6 +369,18 @@
     #routeList li { border-top:1px solid #385066; padding:10px 0; counter-increment:camera }
     #routeList li::before { content:counter(camera) "."; color:#67d9ff }
     #routeList small { display:block; color:#b6cadf }
+    #routeList .timeGroup { counter-increment:none; flex-wrap:wrap; color:#67d9ff }
+    #routeList .timeGroup::before { content:none }
+    #recordWall { width:96vw; max-width:96vw; max-height:96dvh; overflow:auto }
+    #recordWall header { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+    #recordWall strong { flex:1 }
+    #recordWall button { width:auto }
+    #recordGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+    #recordGrid a { display:block; color:#67d9ff; margin:6px 0 }
+    #recordGrid iframe { width:100%; height:36dvh; border:none; background:#101821 }
+    #recordGrid section:only-child { grid-column:1/-1 }
+    #recordGrid section:only-child iframe { height:72dvh }
+    @media(max-width:680px) { #recordGrid { grid-template-columns:1fr } }
     #routeList a { color:#67d9ff; text-decoration:none }
     #routeList a:hover { background:#263140; text-decoration:underline }
     #employeeMenu[open], #employeeMessage form { display:grid; gap:12px; }
@@ -399,8 +411,18 @@
   <dialog id="routeDialog" class="action-dialog" aria-labelledby="routeTitle">
     <header><strong id="routeTitle"></strong><form method="dialog"><button>Закрити</button></form></header>
     <p id="routeSummary"></p>
+    <div id="routePlayback"></div>
     <ol id="routeList"></ol>
     <small id="routeNote"></small>
+  </dialog>
+  <dialog id="recordWall" class="action-dialog" aria-labelledby="wallTitle">
+    <header>
+      <strong id="wallTitle"></strong>
+      <button id="wallPrev">Назад</button><span id="wallPage"></span><button id="wallNext">Далі</button>
+      <form method="dialog"><button>Закрити</button></form>
+    </header>
+    <div id="recordGrid"></div>
+    <small>Якщо відео не завантажується, відкрийте запис за назвою камери в новій вкладці.</small>
   </dialog>
   <dialog id="employeeMessage" class="action-dialog" aria-labelledby="messageTitle">
     <form>
@@ -1441,6 +1463,8 @@
         document.getElementById('routeTitle').textContent = 'Камери на маршруті · ' + person.name;
         list.replaceChildren();
         const trip = staff.lastTrip(person);
+        const playback = document.getElementById('routePlayback');
+        playback.replaceChildren();
         dialog.showModal();
         dialog.scrollTop = 0;
         if (!trip) {
@@ -1475,42 +1499,59 @@
         const matches = routeCameras(trip.route, securityCameras, blocked);
         const start = trip.previous.stamp, end = trip.current.stamp;
         const validTimes = Number.isFinite(start) && Number.isFinite(end) && end > start;
-        for (const {cam, distance} of matches) {
-          const row = document.createElement('li');
-          const caption = document.createElement('span');
-          caption.textContent = cam.id + ' · ' + cam.zone;
-          const info = document.createElement('small');
-          info.textContent = 'Від старту ≈ ' + Math.round(distance) + ' м · ' + cam.direction;
-          caption.append(info);
-          const recording = cameraRecordingUrl(cam.id, start, end);
-          const video = document.createElement(recording ? 'a' : 'button');
-          video.textContent = 'Запис';
-          if (recording) {
-            video.href = recording;
-            video.target = '_blank';
-            video.rel = 'noopener noreferrer';
-            video.title = 'Відкрити архів ' + cam.id + ' між подіями';
-          } else {
-            video.disabled = true;
-            info.textContent += validTimes ? ' · Немає параметрів камери' : ' · Недоступний час запису';
+        const groups = validTimes ? recordingGroups(matches, trip.route.length, start, end) : [{hits:matches}];
+        if (validTimes && matches.length) {
+          playback.append(recordingButton('Весь маршрут', matches, start, end));
+          const hint = document.createElement('p');
+          hint.textContent = 'Групи за хвилинами від старту (місцевий час браузера). Перша поява в кадрі оцінена за рівномірного руху.';
+          playback.append(hint);
+        }
+        for (const group of groups) {
+          if (validTimes) {
+            const heading = document.createElement('li');
+            heading.className = 'timeGroup';
+            const label = document.createElement('span');
+            label.textContent = recordingPeriod(group.start, group.end);
+            heading.append(label, recordingButton('Переглянути разом', group.hits, group.start, group.end));
+            list.append(heading);
           }
-          row.append(caption);
-          if (camera) {
-            const go = document.createElement('button');
-            go.textContent = 'Перейти';
-            go.onclick = () => {
-              dialog.close();
-              cameraSelect.value = cam.id;
-              locateSecurityCamera();
-            };
-            row.append(go);
+          for (const {cam, distance} of group.hits) {
+            const row = document.createElement('li');
+            const caption = document.createElement('span');
+            caption.textContent = cam.id + ' · ' + cam.zone;
+            const info = document.createElement('small');
+            info.textContent = 'Від старту ≈ ' + Math.round(distance) + ' м · ' + cam.direction;
+            caption.append(info);
+            const recording = cameraRecordingUrl(cam.id, start, end);
+            const video = document.createElement(recording ? 'a' : 'button');
+            video.textContent = 'Запис';
+            if (recording) {
+              video.href = recording;
+              video.target = '_blank';
+              video.rel = 'noopener noreferrer';
+              video.title = 'Відкрити архів ' + cam.id + ' між подіями';
+            } else {
+              video.disabled = true;
+              info.textContent += validTimes ? ' · Немає параметрів камери' : ' · Недоступний час запису';
+            }
+            row.append(caption);
+            if (camera) {
+              const go = document.createElement('button');
+              go.textContent = 'Перейти';
+              go.onclick = () => {
+                dialog.close();
+                cameraSelect.value = cam.id;
+                locateSecurityCamera();
+              };
+              row.append(go);
+            }
+            row.append(video);
+            list.append(row);
           }
-          row.append(video);
-          list.append(row);
         }
         note.textContent = (matches.length ? 'Порядок за першою можливою появою в кадрі. ' : 'Камер із можливим оглядом не знайдено. ') +
           'Оцінка за схемою складу (кут 90°, до 35 м)' + (ray ? '' : ' без урахування перешкод') +
-          (validTimes ? '. Запис починається за 30 с до попередньої події й закінчується через 30 с після поточної.' :
+          (validTimes ? '. «Запис» охоплює весь маршрут. До кожного інтервалу додається по 30 с з обох боків.' :
             '. Для архіву потрібен коректний час обох подій у порядку зростання.');
       }
 
