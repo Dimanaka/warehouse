@@ -57,13 +57,12 @@ const cameraStreams = (() => {
   return id => urls.get(Number(id.slice(2)));
 })();
 
-function cameraRecordingUrl(id, start, end) {
+function cameraRecordingUrl(id, start, end, paddingMs = 30_000) {
   const live = cameraStreams(id);
   if (!live || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
   const utc = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
   const url = new URL(live);
   url.pathname = new URL('record.html', url).pathname;
-  const paddingMs = 30_000;
   url.searchParams.set('start', utc(start - paddingMs));
   url.searchParams.set('end', utc(Math.ceil(end / 1000) * 1000 + paddingMs));
   return url.href;
@@ -109,14 +108,59 @@ function showRecordings(recordings, start, end) {
   const next = document.getElementById('wallNext');
   const size = 4;
   let page = 0;
-  document.getElementById('wallTitle').textContent = recordingPeriod(start, end) + ' · ±30 с';
+  const controls = document.getElementById('wallControls');
+  const from = document.getElementById('wallFrom');
+  const to = document.getElementById('wallTo');
+  const status = document.getElementById('wallStatus');
+  const initialStart = Math.floor(start / 1000) * 1000 - 30000;
+  const initialEnd = Math.ceil(end / 1000) * 1000 + 30000;
+  let left = initialStart, right = initialEnd;
+  function localTime(ms) {
+    return new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+  }
+  function applyInterval(a, b) {
+    if (!Number.isFinite(a) || !Number.isFinite(b) || a >= b) {
+      status.textContent = 'Кінець має бути пізніше початку. Інтервал не змінено.';
+      return;
+    }
+    left = a;
+    right = b;
+    render();
+  }
+  controls.onsubmit = event => {
+    event.preventDefault();
+    applyInterval(Date.parse(from.value), Date.parse(to.value));
+  };
+  controls.onclick = async event => {
+    const button = event.target.closest('button[type="button"]');
+    if (!button) return;
+    const {pad, shift, reset, media} = button.dataset;
+    if (reset !== undefined) return applyInterval(initialStart, initialEnd);
+    if (pad) return applyInterval(left - pad * 1000, right + pad * 1000);
+    if (shift) return applyInterval(left + shift * 1000, right + shift * 1000);
+    const frames = [...grid.querySelectorAll('iframe')];
+    const results = await Promise.allSettled(frames.map(async frame => {
+      const video = frame.contentDocument?.querySelector('video');
+      if (!video) throw Error('Video unavailable');
+      return video[media]();
+    }));
+    if (!grid.contains(frames[0])) return;
+    const count = results.filter(r => r.status === 'fulfilled').length;
+    status.textContent = 'Команду виконано для ' + count + ' з ' + frames.length + ' камер.' +
+      (count < frames.length ? ' Для решти скористайтеся керуванням у програвачі.' : '');
+  };
   function render() {
+    from.value = localTime(left);
+    to.value = localTime(right);
+    document.getElementById('wallTitle').textContent = recordingPeriod(left, right);
+    status.textContent = 'Місцевий час браузера. Зміна інтервалу перезавантажує записи. Пауза й відтворення залежать від доступу до відео.';
     grid.replaceChildren();
     const pages = Math.ceil(recordings.length / size);
     prev.disabled = page === 0;
     next.disabled = page === pages - 1;
     document.getElementById('wallPage').textContent = (page + 1) + ' / ' + pages;
-    for (const {cam, url} of recordings.slice(page * size, (page + 1) * size)) {
+    for (const {cam} of recordings.slice(page * size, (page + 1) * size)) {
+      const url = cameraRecordingUrl(cam.id, left, right, 0);
       const tile = document.createElement('section');
       const link = document.createElement('a');
       link.href = url;
@@ -137,6 +181,7 @@ function showRecordings(recordings, start, end) {
   next.onclick = () => { page++; render(); };
   wall.onclose = () => {
     grid.replaceChildren();
+    controls.onclick = controls.onsubmit = null;
     prev.onclick = next.onclick = null;
   };
   render();

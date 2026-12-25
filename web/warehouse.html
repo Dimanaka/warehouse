@@ -375,6 +375,9 @@
     #recordWall header { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
     #recordWall strong { flex:1 }
     #recordWall button { width:auto }
+    #wallControls { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:10px 0; font-size:14px }
+    #wallControls input { width:auto; color-scheme:dark; padding:5px }
+    #wallStatus { color:#b6cadf }
     #recordGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
     #recordGrid a { display:block; color:#67d9ff; margin:6px 0 }
     #recordGrid iframe { width:100%; height:36dvh; border:none; background:#101821 }
@@ -421,6 +424,19 @@
       <button id="wallPrev">Назад</button><span id="wallPage"></span><button id="wallNext">Далі</button>
       <form method="dialog"><button>Закрити</button></form>
     </header>
+    <form id="wallControls">
+      <label>Від <input type="datetime-local" step="1" required id="wallFrom"></label>
+      <label>До <input type="datetime-local" step="1" required id="wallTo"></label>
+      <button type="submit">Застосувати до всіх</button>
+      <button type="button" data-pad="30">Розширити на 30 с з обох боків</button>
+      <button type="button" data-pad="-30">Звузити на 30 с з обох боків</button>
+      <button type="button" data-reset>Початковий інтервал</button>
+      <button type="button" data-shift="-10">← 10 с</button>
+      <button type="button" data-shift="10">10 с →</button>
+      <button type="button" data-media="play">▶ Відтворити всі</button>
+      <button type="button" data-media="pause">Ⅱ Пауза для всіх</button>
+    </form>
+    <small id="wallStatus" role="status"></small>
     <div id="recordGrid"></div>
     <small>Якщо відео не завантажується, відкрийте запис за назвою камери в новій вкладці.</small>
   </dialog>
@@ -3388,10 +3404,13 @@
           drawMinimap();
           showToast('Зона рампи та ваг');
         });
-        document.getElementById('btnCamTop')?.addEventListener('click', () => {
+        function showTopView() {
           const viewHeight = Math.max(totalLengthZ, totalWidthX / camera.aspect) / (2*Math.tan(camera.fov*Math.PI/360));
           setCameraLook(0, viewHeight + 12, 0.1, 0, 0, 0);
           drawMinimap();
+        }
+        document.getElementById('btnCamTop')?.addEventListener('click', () => {
+          showTopView();
           showToast('Загальний огляд зверху (M ← → A)');
         });
 
@@ -3515,7 +3534,7 @@
         const delta = new THREE.Vector3();
         let last = performance.now(), frames = 0, fpsAcc = 0, miniAcc = 0;
 
-        resetCamera();
+        showTopView();
 
         function animate(now) {
           requestAnimationFrame(animate);
