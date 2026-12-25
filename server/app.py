@@ -116,6 +116,7 @@ async def lifespan(app: FastAPI):
     app.state.update_task = update_task
     app.state.test_update_task = test_update_task
     app.state.networks = trusted_networks()
+    app.state.local_networks = parse_networks("WAREHOUSE_LOCAL_NETWORKS")
     if not app.state.api.settings()["configured"]:
         logging.warning("Доступ до API не налаштовано. Задайте DB_LOGIN і DB_PASSWORD у env-файлі.")
     yield
@@ -180,10 +181,16 @@ async def update_report_loop(app: FastAPI, channel: ReportChannel):
             await asyncio.sleep(api.seconds)
 
 
+LOCAL_NETWORK_DEFAULTS = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+
+
+def parse_networks(env_name, default=LOCAL_NETWORK_DEFAULTS):
+    raw = os.getenv(env_name) or default
+    return tuple(ip_network(value.strip(), strict=False) for value in raw.split(",") if value.strip())
+
+
 def trusted_networks():
-    default = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
-    return tuple(ip_network(value.strip(), strict=False) for value in os.getenv("WAREHOUSE_NETWORKS", default).split(",")
-                 if value.strip())
+    return parse_networks("WAREHOUSE_NETWORKS")
 
 
 def allowed_client(client, networks):
@@ -253,12 +260,16 @@ async def live_passports():
 
 
 @app.get("/warehouse-config.js")
-async def browser_config():
+async def browser_config(request: Request):
     try:
         reconnect_seconds = max(0, int(os.getenv("WAREHOUSE_WEBSOCKET_RECONNECT_SECONDS", "3")))
     except ValueError:
         reconnect_seconds = 3
     camera_url = os.getenv("WAREHOUSE_CAMERA_URL", "").strip()
+    local_camera_url = os.getenv("WAREHOUSE_CAMERA_LOCAL_URL", "").strip()
+    client = request.client.host if request.client else None
+    if local_camera_url and allowed_client(client, request.app.state.local_networks):
+        camera_url = local_camera_url
     script = (
         "window.warehouseConfig = "
         + json.dumps({"reconnectSeconds": reconnect_seconds, "cameraUrl": camera_url})
