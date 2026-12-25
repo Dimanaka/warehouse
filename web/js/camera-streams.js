@@ -12,9 +12,23 @@ const cameraStreams = (() => {
       return null;
     }
   }
+  function isLocalHost(host) {
+    const h = (host || '').toLowerCase();
+    if (!h || h === 'localhost' || h === '::1' || h === '[::1]' || h.endsWith('.local') || !h.includes('.')) {
+      return true;
+    }
+    const ipv4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
+    if (!ipv4) return false;
+    const [, a, b] = ipv4.map(Number);
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
   function parse(text) {
     const urls = new Map();
-    const baseUrl = resolveBaseUrl(window.warehouseConfig?.cameraUrl);
+    const cfg = window.warehouseConfig || {};
+    const selectedUrl = (cfg.cameraLocalUrl && isLocalHost(location.hostname))
+      ? cfg.cameraLocalUrl
+      : cfg.cameraUrl;
+    const baseUrl = resolveBaseUrl(selectedUrl);
     if (!baseUrl) return urls;
     for (const rawLine of text.trim().split(/\r?\n/)) {
       const line = rawLine.trim();
