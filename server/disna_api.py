@@ -2,6 +2,7 @@
 import base64
 import os
 import json
+from datetime import date
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
@@ -33,6 +34,9 @@ def report(login, password, test_mode=False, payload=None):
         "Accept": "application/json",
     })
     with build_opener(NoRedirect()).open(request, timeout=env_int("DB_REQUEST_TIMEOUT", 30)) as response:
+        if payload and payload["type_request"] == "get_works_info_by_period":
+            # The analysis worker parses this large response. Avoid a second object tree here.
+            return response.read()
         raw = response.read().decode("utf-8-sig").strip()
         try:
             return json.loads(raw)
@@ -95,6 +99,15 @@ class WarehouseAPI:
         if action == "employee":
             if not valid_employee_request(data):
                 return 400, {"error": "Некоректний запит щодо співробітника."}
+        elif action == "works":
+            try:
+                begin = date.fromisoformat(data["date_begin"])
+                end = date.fromisoformat(data["date_end"])
+            except (KeyError, TypeError, ValueError):
+                return 400, {"error": "Вкажіть обидві дати у форматі РРРР-ММ-ДД."}
+            if begin > end or data != {"type_request": "get_works_info_by_period",
+                                      "date_begin": begin.isoformat(), "date_end": end.isoformat()}:
+                return 400, {"error": "Некоректний запит або порядок дат."}
         elif action == "history":
             pallet = data.get("pallet")
             if (data.keys() != {"type_request", "pallet"} or data.get("type_request") != "get_history_info"
@@ -112,7 +125,7 @@ class WarehouseAPI:
             return 503, {"error": "На сервері не налаштовано доступ до Disna."}
         test_mode = data.get("testMode", test_mode)
         try:
-            if action in ("employee", "ramp", "history"):
+            if action in ("employee", "ramp", "history", "works"):
                 return 200, report(self.login, self.password, test_mode, data)
             return 200, report(self.login, self.password, test_mode)
         except HTTPError as exc:

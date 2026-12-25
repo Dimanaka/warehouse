@@ -222,6 +222,21 @@
       backdrop-filter: blur(8px);
     }
 
+    #panelPages { position:sticky; top:-14px; background:#13181f; padding:8px 0; z-index:2 }
+    #mainPage:not([hidden]), #analysisPage:not([hidden]) { display:flex; flex-direction:column; gap:10px }
+    #analysisPage { font-size:13px; line-height:1.45; overflow-wrap:anywhere }
+    #analysisPage summary { color:#67d9ff; font-weight:600; cursor:pointer }
+    #analysisPage form { margin-top:12px }
+    #analysisPage input { min-width:0; padding:5px }
+    #analysisPage label { min-width:0 }
+    #analysisPage small { color:#b6cadf; font-size:12px }
+    #analysisPage article { border-top:1px solid #385066; padding:9px 0 }
+    #analysisPage article > * { display:block }
+    #analysisPage strong { color:#5eead4 }
+    #analysisPage .loss { color:#ffac83 }
+    #worksMetrics { white-space:pre-line }
+    #worksPager { display:flex; align-items:center; justify-content:space-between }
+    #analysisPage [hidden] { display:none }
     .section {
       background: var(--card);
       border: 1px solid var(--border);
@@ -552,6 +567,42 @@
 
   <button id="panelToggle" aria-controls="side-panel" aria-expanded="true">Згорнути ›</button>
   <aside id="side-panel">
+    <nav id="panelPages" class="grid-2" aria-label="Сторінки панелі">
+      <button class="primary" aria-controls="mainPage" aria-pressed="true">Основна</button>
+      <button aria-controls="analysisPage" aria-pressed="false">Аналіз</button>
+    </nav>
+    <div id="analysisPage" hidden>
+      <details class="section">
+        <summary>Аналіз оптимальності наборів</summary>
+        <form id="worksForm">
+          <div class="grid-2">
+            <label>Дата початку<input name="date_begin" type="date" required></label>
+            <label>Дата кінця<input name="date_end" type="date" required></label>
+          </div>
+          <button class="primary" style="width:100%;margin-top:6px">Аналізувати</button>
+          <button id="worksCancel" type="button" hidden>Скасувати</button>
+        </form>
+        <output id="worksStatus" role="status"></output>
+      </details>
+      <div class="section" id="worksResults" hidden>
+        <div class="section-header" id="worksPeriod"></div>
+        <strong id="worksSaving"></strong>
+        <div id="worksMetrics"></div>
+        <small id="worksQuality"></small>
+        <details>
+          <summary>Як розраховано прогноз</summary>
+          <small>Для кожної задачі, працівника й ролі збережено порядок сканувань. Між проходами шлях іде через поперечний проїзд. Враховано переходи між комірками без підходу до першої, повернення та часу обробки товару. Коротший шлях може скоротити час руху. Це оцінка за історією, без гарантії оптимуму.</small>
+        </details>
+        <small>Перед переміщенням звірте залишки, місткість, сумісність і витрати на перенесення. Зміни не застосовуються автоматично.</small>
+        <div class="grid-2">
+          <button id="worksMoves">Розміщення</button>
+          <button id="worksTasks">Задачі</button>
+        </div>
+        <div id="worksItems"></div>
+        <div id="worksPager"><button>‹ Назад</button><span></span><button>Далі ›</button></div>
+      </div>
+    </div>
+    <div id="mainPage">
     <div class="section">
       <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap">
         <label style="color:var(--text);font-size:13px">
@@ -734,6 +785,7 @@
         <button id="jsonDownload" type="button" class="primary" disabled>Зберегти JSON</button>
       </div>
     </div>
+    </div>
   </aside>
 
   <script src="./passport-images.js"></script>
@@ -748,6 +800,7 @@
   <script src="./js/sync-client.js"></script>
   <script src="./warehouse-config.js"></script>
   <script src="./js/camera-streams.js"></script>
+  <script src="./js/works-panel.js"></script>
   <script>
     // Реальна схема складу: проїзди справа наліво A -> M
     // Крило A–F: ряди 1–56, поперечний проїзд-тунель на рядах 22–24 (вільні яруси 1–3, комірки на ярусах 4–7)
@@ -1339,6 +1392,16 @@
 
       let scene, camera, renderer, cellsMesh, cargoMesh, blockMesh;
       let cellMeta = [];
+      setupWorksPanel(() => ({
+        crossZ:(crossNorthZ + crossSouthZ) / 2,
+        cells:cellMeta.map(c => ({
+          code:c.code, aisle:c.aisle, zone:AISLE_SPECS[c.aisle].zone, level:c.level,
+          x:getAisleCenterX(c.aisle), z:c.pos.z,
+          excluded:leasedAisles.has(c.aisle) || STATUS_STYLES[c.status]?.blocked ||
+            c.status === 'consignment' || c.goods?.length > 1,
+          empty:c.status === 'free' && Boolean(c.addressBarcode) && !c.qty && !c.goods?.length && !c.sku && !c.barcode
+        }))
+      }));
       const stockedByAisle = new Map(AISLES.map(a => [a, new Set()]));
       let addrToIndex = new Map();
       let obstacles = [];

@@ -38,6 +38,8 @@ ASSET_FILES = {
     "js/receiving-layer.js": ROOT / "web/js/receiving-layer.js",
     "js/report-data.js": ROOT / "web/js/report-data.js",
     "js/report-worker.js": ROOT / "web/js/report-worker.js",
+    "js/works-worker.js": ROOT / "web/js/works-worker.js",
+    "js/works-panel.js": ROOT / "web/js/works-panel.js",
     "js/sync-client.js": ROOT / "web/js/sync-client.js",
     "vendor/three.min.js": ROOT / "web/vendor/three.min.js",
     "vendor/qrcode.js": ROOT / "web/vendor/qrcode.js",
@@ -224,12 +226,16 @@ async def network_access(request: Request, call_next):
 def api_response(api, action, data, test_mode=False):
     # Синхронні запити до сервера звітів та серіалізація великих відповідей.
     status, result = api.handle(action, data, test_mode)
+    if action == "works" and isinstance(result, bytes):
+        return Response(result, status_code=status, media_type="application/json", headers=NO_STORE)
     return JSONResponse(result, status_code=status, headers=NO_STORE)
 
 
 @app.post("/api/settings")
 @app.post("/api/employee")
 @app.post("/api/history")
+@app.post("/api/works")
+@app.post("/test/api/works")
 @app.post("/test/api/history")
 @app.post("/api/ramp")
 @app.post("/api/report")
