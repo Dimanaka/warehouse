@@ -591,11 +591,11 @@
         <small id="worksQuality"></small>
         <details>
           <summary>Як розраховано прогноз</summary>
-          <small>Для кожної задачі, працівника й ролі збережено порядок сканувань. Між проходами шлях іде через поперечний проїзд. Враховано переходи між комірками без підходу до першої, повернення та часу обробки товару. Коротший шлях може скоротити час руху. Це оцінка за історією, без гарантії оптимуму.</small>
+          <small>Кожен маршрут починається й закінчується посередині між вагами. Для кожної задачі, працівника й ролі збережено порядок сканувань. До крила A–F шлях іде через поперечний проїзд. Рекомендації враховують усі маршрути за період і вплив на обидва товари. Час обробки товару не враховано.</small>
         </details>
         <small>Перед переміщенням звірте залишки, місткість, сумісність і витрати на перенесення. Зміни не застосовуються автоматично.</small>
         <div class="grid-2">
-          <button id="worksMoves">Розміщення</button>
+          <button id="worksMoves">Рекомендації</button>
           <button id="worksTasks">Задачі</button>
         </div>
         <div id="worksItems"></div>
@@ -1393,6 +1393,7 @@
       let scene, camera, renderer, cellsMesh, cargoMesh, blockMesh;
       let cellMeta = [];
       setupWorksPanel(() => ({
+        scales:{x:scalesX, z:scalesZ},
         crossZ:(crossNorthZ + crossSouthZ) / 2,
         cells:cellMeta.map(c => ({
           code:c.code, aisle:c.aisle, zone:AISLE_SPECS[c.aisle].zone, level:c.level,

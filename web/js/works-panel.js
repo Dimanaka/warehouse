@@ -67,14 +67,20 @@ function setupWorksPanel(getLayout) {
       }
       if (section === 'moves') {
         const {a,b,saved,reason} = item;
-        line('strong', a.code + (b.good ? ' ↔ ' : ' → ') + b.code + ' · −' + meters(saved));
-        for (const cell of [a,b]) {
-          line('div', cell.code + ' · ' + (cell.good || 'Вільна комірка'));
-          if (cell.good) line('small', 'Звернень тут: ' + number(cell.visits) + ' із ' +
+        line('strong', (b.good ? 'Обмін' : 'Перенесення') + ' · економія ' + meters(saved) + ' за період');
+        for (const [cell,target] of [[a,b],[b,a]]) {
+          if (!cell.good) continue;
+          line('div', '«' + cell.good + '» ' + cell.code + ' → ' + target.code +
+            (target.good ? '' : ' (вільна)'));
+          line('small', 'Звернень тут: ' + number(cell.visits) + ' із ' +
             number(cell.total) + ' до товару. Кількість за звітом: ' + (cell.qty === null ? '—' : number(cell.qty)));
+          if (cell.scaleLegs) line('small', 'Переходів до або від ваг: ' + number(cell.scaleLegs) +
+            '. Відстань: ' + meters(cell.toScales) + ' → ' + meters(target.toScales) + '.');
+          const impact = cell.saved < 0 ? 'Додатковий шлях: ' : 'Скорочення шляху: ';
+          line('small', impact + meters(Math.abs(cell.saved))).classList.toggle('loss', cell.saved < 0);
         }
-        line('div', 'Між ' + reason.from + ' і ' + reason.near + ' було переходів: ' +
-          number(reason.count) + '. Кожен стане коротшим на ' + meters(reason.drop) + '.');
+        if (reason.near !== 'Ваги') line('div', 'Переходів між ' + reason.from + ' і ' + reason.near +
+          ': ' + number(reason.count) + '. Кожен стане коротшим на ' + meters(reason.drop) + '.');
         line('small', 'Від цієї зміни коротших маршрутів: ' + number(item.improved) +
           ', довших: ' + number(item.worse) + '.');
       } else {
@@ -131,7 +137,7 @@ function setupWorksPanel(getLayout) {
           'Можна скоротити шлях на ' + meters(saved) + ' (' + number(100*saved/stats.before) + '%)' :
           'Недостатньо переходів для оцінки відстані';
         byId('worksMetrics').textContent = [
-          'Шлях за період: ' + meters(stats.before) + ' → ' + meters(stats.after),
+          'Ваги → комірки → ваги за період: ' + meters(stats.before) + ' → ' + meters(stats.after),
           'Задач: ' + number(stats.tasks) + ' · Товарів: ' + number(stats.goods),
           'Переходів: ' + number(stats.legs) + ' · Пропозицій: ' + stats.moves,
           'Маршрутів: ' + number(stats.routes) + '. Коротших: ' + stats.improved + ', довших: ' + stats.worse

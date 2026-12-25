@@ -3,7 +3,8 @@ importScripts('./report-data.js');
 const clean = value => String(value ?? '').trim();
 const byTime = (a, b) => a.time - b.time;
 
-function analyzeWorks(rows, cells, crossZ) {
+function analyzeWorks(rows, cells, crossZ, scales) {
+  const base = {...scales, code:'Ваги'};
   const layout = new Map(cells.map(c => [c.code, c]));
   const routes = new Map(), frequency = new Map(), tasks = new Set();
   let skipped = 0, unknown = 0, ties = 0, legs = 0;
@@ -14,12 +15,13 @@ function analyzeWorks(rows, cells, crossZ) {
     const key = JSON.stringify([task, worker, type]);
     if (!routes.has(key)) routes.set(key, {task, worker, type, stops:[]});
     tasks.add(task);
-    const code = normalizeAddress(row.cell_id).replace(/^([A-Z][12])-0*(\d+)-0*(\d+)$/, '$1-$2-$3');
-    const cell = layout.get(code);
+    const address = clean(row.cell_id).toUpperCase();
+    const cell = address === 'ВЕСЫ' || address === 'ВАГИ' ? base :
+      layout.get(normalizeAddress(address).replace(/^([A-Z][12])-0*(\d+)-0*(\d+)$/, '$1-$2-$3'));
     const good = clean(row.good);
-    if (good) frequency.set(good, (frequency.get(good) || 0) + 1);
+    if (good && cell !== base) frequency.set(good, (frequency.get(good) || 0) + 1);
     if (!cell) unknown++;
-    else {
+    else if (cell !== base) {
       if (!cell.visits) {
         cell.good = good;
         cell.visits = 0;
@@ -33,8 +35,14 @@ function analyzeWorks(rows, cells, crossZ) {
     }
     routes.get(key).stops.push({time, cell});
   }
-  const distance = (a,b) => a.aisle === b.aisle ? Math.abs(a.z - b.z) :
-    Math.abs(a.z - crossZ) + Math.abs(a.x - b.x) + Math.abs(b.z - crossZ);
+  function distance(a,b) {
+    if (a.aisle === b.aisle) return Math.abs(a.z - b.z);
+    // G–M opens directly into the scales hall. A–F is behind the dividing wall.
+    if ((a === base && b.zone === 'GM') || (b === base && a.zone === 'GM')) {
+      return Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
+    }
+    return Math.abs(a.z - crossZ) + Math.abs(a.x - b.x) + Math.abs(b.z - crossZ);
+  }
   function connect(a,b) {
     if (!a.edges) a.edges = new Map();
     a.edges.set(b, (a.edges.get(b) || 0) + 1);
@@ -45,17 +53,10 @@ function analyzeWorks(rows, cells, crossZ) {
     const stops = route.stops.sort(byTime);
     route.before = 0;
     route.legs = [];
-    let previous;
-    const sequence = [];
-    for (let i = 0; i < stops.length;) {
-      let j = i + 1, cell = stops[i].cell;
-      let ambiguous = false;
-      while (j < stops.length && stops[j].time === stops[i].time) {
-        if (stops[j].cell !== cell) ambiguous = true;
-        j++;
-      }
-      if (ambiguous) { cell = null; ties++; }
-      if (previous !== cell || !sequence.length) sequence.push(cell?.code || '?');
+    let previous = base;
+    const sequence = [base.code];
+    function visit(cell) {
+      if (previous !== cell) sequence.push(cell?.code || '?');
       // Keep only adjacent pairs, never bridge an unresolved stop.
       if (previous && cell && previous !== cell) {
         connect(previous,cell);
@@ -65,8 +66,19 @@ function analyzeWorks(rows, cells, crossZ) {
         legs++;
       }
       previous = cell;
+    }
+    for (let i = 0; i < stops.length;) {
+      let j = i + 1, cell = stops[i].cell;
+      let ambiguous = false;
+      while (j < stops.length && stops[j].time === stops[i].time) {
+        if (stops[j].cell !== cell) ambiguous = true;
+        j++;
+      }
+      if (ambiguous) { cell = null; ties++; }
+      visit(cell);
       i = j;
     }
+    visit(base);
     before += route.before;
     route.count = stops.length;
     route.sequence = sequence;
@@ -106,17 +118,20 @@ function analyzeWorks(rows, cells, crossZ) {
         nearby.set(partner, ranked.slice(0,64).map(r => r.cell));
       }
       const candidates = nearby.get(partner) || pool;
-      let best;
+      const options = [];
       for (const b of candidates) {
         if (a === b || a.good === b.good) continue;
         const saved = gain(a,b) + gain(b,a);
-        if (saved > 0.05 && (!best || saved > best.saved)) best = {a,b,saved};
+        if (saved > 0.05) options.push({a,b,saved});
       }
-      if (best) suggestions.push(best);
+      // Several goods may compete for the same slot near the scales.
+      options.sort((u,v) => v.saved - u.saved);
+      suggestions.push(...options.slice(0,16));
     }
   }
   const moves = [], locked = new Set();
-  const describe = c => ({code:c.code, good:c.good, visits:c.visits,
+  const describe = c => ({code:c.code, good:c.good, visits:c.visits, saved:gain(c,c.to),
+    scaleLegs:c.edges?.get(base) || 0, toScales:distance(c,base),
     qty:c.incomplete ? null : c.quantity, total:frequency.get(c.good)});
   // For equal savings, give priority to the more frequently requested product.
   suggestions.sort((u,v) => v.saved - u.saved || frequency.get(v.a.good) - frequency.get(u.a.good));
@@ -194,7 +209,7 @@ self.onmessage = async ({data}) => {
     if (typeof rows === 'string') rows = JSON.parse(rows);
     if (!Array.isArray(rows)) throw Error('Очікувався масив виконаних робіт.');
     postMessage({progress:'Отримано рядків: ' + rows.length + '. Порівнюю маршрути…'});
-    result = analyzeWorks(rows, data.cells, data.crossZ);
+    result = analyzeWorks(rows, data.cells, data.crossZ, data.scales);
     postMessage({summary:result.summary});
   } catch (error) {
     postMessage({error:error instanceof SyntaxError ? 'Некоректний JSON у відповіді.' : error.message});
