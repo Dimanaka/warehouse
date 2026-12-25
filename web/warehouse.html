@@ -1,0 +1,3680 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Склад — Реальна схема M–G / F–A, тунель 22–24, рампа та JSON</title>
+  <style>
+    :root {
+      --bg: #0e1318;
+      --panel: rgba(19, 24, 31, 0.94);
+      --card: #1a222d;
+      --border: #2c3746;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+      user-select: none;
+    }
+
+    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: calc(var(--scene-width, 100vw) / 2);
+      width: 10px;
+      height: 10px;
+      margin: -5px 0 0 -5px;
+      border: 2px solid rgba(255, 255, 255, 0.85);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    #hud-top {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      z-index: 20;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 12px;
+      line-height: 1.45;
+      max-width: 500px;
+      backdrop-filter: blur(8px);
+    }
+
+    #palletPreview {
+      position:fixed; pointer-events:auto; cursor:pointer; z-index:55; padding:12px;
+      width:min(300px,80vw); background:#0b1726f7; color:white;
+      border:1px solid #47e4b5; border-radius:10px; font-size:13px;
+      box-shadow:0 6px 24px #0006; overflow-wrap:anywhere;
+    }
+    #palletPreview header { display:flex; gap:6px; position:sticky; top:0; background:#0b1726 }
+    #palletPreview header button:first-child { flex:1 }
+    #palletPreview, #cell-inspector { max-height:calc(100vh - 56px); overflow:auto }
+    .goods-row { display:flex; justify-content:space-between; gap:10px;
+      padding:5px 0; border-top:1px solid #ffffff21; overflow-wrap:anywhere }
+    .goods-row b { color:#5eead4; white-space:nowrap }
+    #cell-inspector {
+      position: fixed;
+      bottom: 14px;
+      left: 14px;
+      z-index: 20;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      min-width: 310px;
+      max-width: 380px;
+      font-size: 12px;
+      backdrop-filter: blur(8px);
+    }
+
+    #minimap-box {
+      position: fixed;
+      bottom: 14px;
+      right: 378px;
+      z-index: 20;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+      backdrop-filter: blur(8px);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    #minimap-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    #minimapCanvas {
+      display: block;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0b1016;
+      cursor: crosshair;
+    }
+
+    @media (max-width: 1180px) {
+      #minimap-box { display: none; }
+    }
+
+    #cell-inspector:not([open]) { padding-block: 7px; }
+    #cell-inspector:not([open]) summary { margin-bottom: 0; }
+    #cell-inspector[open] .inspector-toggle span:last-child,
+    #cell-inspector:not([open]) .inspector-toggle span:first-child { display: none; }
+    #cell-inspector summary::-webkit-details-marker { display: none; }
+    #cell-inspector.pallet-mode > :not(summary, #palletCodes),
+    #cell-inspector.pallet-mode :is(#inspCode, #inspStatusBadge),
+    #cell-inspector:not(.pallet-mode) #palletHeading { display:none; }
+    #cell-inspector.pallet-mode[open] { display:block; }
+    #palletCodes .cell-row { align-items:center; padding:6px 0; border-top:1px solid var(--border); }
+    #palletCodes strong { display:block; color:#5eead4; margin-top:4px; overflow-wrap:anywhere; }
+    .inspector-toggle {
+      color: #7dd3fc;
+      font-size: 12px;
+      white-space: nowrap;
+      padding: 4px;
+    }
+    .cell-title:hover .inspector-toggle { text-decoration: underline; }
+    .cell-title {
+      cursor: pointer;
+      list-style: none;
+      gap: 8px;
+      align-items: center;
+      font-weight: 700;
+      font-size: 14px;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      background: rgba(59, 130, 246, 0.2);
+      color: #93c5fd;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+    }
+
+    .cell-row:not([hidden]) {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 4px;
+      color: var(--muted);
+      gap: 10px;
+    }
+
+    .cell-row span:last-child { color: var(--text); font-weight: 500; text-align: right; }
+
+    #panelToggle {
+      position: fixed;
+      right: 370px;
+      top: 14px;
+      z-index: 22;
+      background: var(--panel);
+    }
+    #panelToggle:hover { background: #30445b; }
+    body.panel-closed #side-panel { display: none; }
+    body.network-overview :is(#hud-top, #cell-inspector, #minimap-box) { display:none; }
+    #overviewAisles { display:none; }
+    body.network-overview #overviewAisles {
+      display:block; position:fixed; inset:0; z-index:19; pointer-events:none;
+      width:var(--scene-width, 100vw);
+    }
+    #overviewAisles span {
+      position:absolute; bottom:10px; transform:translateX(-50%);
+      width:clamp(18px, 4vw, 32px); line-height:28px; text-align:center;
+      background:#38bdf8; color:#0f172a; border-radius:6px;
+      font-size:16px; font-weight:700; box-shadow:0 1px 5px #0009;
+    }
+    #overviewAisles .leased { background:#ffbd51; }
+    body.panel-closed #panelToggle, body.panel-closed #minimap-box { right: 14px; }
+    @media (min-width: 830px) {
+      body.panel-closed:not(.network-overview) #minimap-box { display: flex; }
+    }
+    #personList { display: grid; gap: 5px; max-height: 152px; overflow-y: auto; }
+    .panel-closed #receivingPages:not([hidden]) {
+      position:fixed; top:54px; left:50%; transform:translateX(-50%);
+      padding:6px; border-radius:8px; background:var(--panel); z-index:30;
+    }
+    #personList:empty { display: none; }
+    #side-panel {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      bottom: 14px;
+      width: 350px;
+      z-index: 20;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+      backdrop-filter: blur(8px);
+    }
+
+    .section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .section-header {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; }
+
+    .kpi-box {
+      background: #0e1319;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 4px;
+      font-size: 11px;
+    }
+    .kpi-box strong { display: block; font-size: 14px; margin-top: 2px; }
+
+    label { font-size: 11px; color: var(--muted); display: block; margin-bottom: 3px; }
+
+    input, select {
+      width: 100%;
+      background: #0e1319;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+
+
+    button, #routeList a {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover { background: #263140; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.primary:hover { background: var(--accent-hover); }
+    #deliveryPicker { display:flex; gap:6px; }
+    #filterDelivery { min-width:0; }
+    #deliveryNumbers { max-height:190px; overflow:auto; margin-top:4px; }
+    #deliveryNumbers button { width:100%; text-align:left; margin-bottom:3px; overflow-wrap:anywhere; }
+    #deliveryNumbers small { display:block; margin-top:3px; color:#cbd5e1; }
+    #deliveryNumbers button.delivery-ready, #filterDelivery.delivery-ready {
+      color:#86efac; background:#10382d; border-color:#36a778;
+    }
+    #deliveryNumbers button.delivery-zero, #filterDelivery.delivery-zero {
+      color:#fca5a5; background:#431b23; border-color:#ef4444;
+    }
+    #deliveryNumbers button:hover, #deliveryNumbers button:focus-visible { border-color:#67d9ff; }
+    #locateReady { margin-top:6px; width:100%; color:#86efac; border-color:#36a778; }
+
+    #cellFilters:not([hidden]), #statusLegend:not([hidden]) {
+      display: grid;
+      gap: 8px;
+      min-width: 0;
+    }
+    #cellFilters label { margin-bottom: 0; }
+    #cellFilters input, #cellFilters select { min-width: 0; }
+    #filterNegative { padding: 5px; color: #fda4af; }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      flex-shrink: 0;
+      border: 1px solid rgba(255,255,255,0.25);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    #toast {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      background: #1e293b;
+      border: 1px solid #475569;
+      color: #f8fafc;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      display: none;
+    }
+    #cameraPreview {
+      position:fixed; z-index:50; pointer-events:none; width:min(364px, 92vw);
+      padding:9px; background:#101923; border:1px solid #58718a; border-radius:10px;
+      box-shadow:0 8px 28px #0009; color:#fbbf24; font-size:13px;
+    }
+    #cameraPreview iframe {
+      display:block; width:100%; aspect-ratio:16/9; border:0; margin:7px 0; background:#05090f;
+    }
+    #cameraPreview span { color:#cedbe7; font-size:11px; }
+    .action-dialog {
+      margin:auto; padding:16px; border:1px solid var(--border); border-radius:12px;
+      background:var(--bg); color:var(--text); width:min(390px, 95vw); overflow-wrap:anywhere;
+    }
+    .action-dialog::backdrop { background:#03091280; }
+    #rampCars[open] { display:grid; gap:12px; width:min(490px,95vw); }
+    #rampCars header { display:flex; align-items:center; justify-content:space-between; }
+    #rampCarList { max-height:50vh; overflow:auto; }
+    #rampCarList button:not([hidden]) { display:block; width:100%; text-align:left; margin-bottom:5px; line-height:1.5; }
+    #rampCars output { font-size:13px; color:#a5e7fa; }
+    #employeeMenu { margin:0; width:min(260px, 95vw); }
+    #employeeMenu::backdrop { background:transparent; }
+    #routeDialog { width:min(540px,95vw); max-height:85vh; overflow:auto; font-size:14px }
+    #routeDialog header, #routeList li { display:flex; align-items:center; gap:8px }
+    #routeDialog strong, #routeList span { flex:1 }
+    #routeDialog button { width:auto }
+    #routeList { padding:0; counter-reset:camera }
+    #routeList li { border-top:1px solid #385066; padding:10px 0; counter-increment:camera }
+    #routeList li::before { content:counter(camera) "."; color:#67d9ff }
+    #routeList small { display:block; color:#b6cadf }
+    #routeList a { color:#67d9ff; text-decoration:none }
+    #routeList a:hover { background:#263140; text-decoration:underline }
+    #employeeMenu[open], #employeeMessage form { display:grid; gap:12px; }
+    #employeeMessage textarea {
+      display:block; width:100%; margin-top:6px; padding:10px; resize:vertical;
+      background:var(--card); color:var(--text); border:1px solid var(--border); font:inherit;
+    }
+    #employeeMessage [hidden] { display:none; }
+  </style>
+  <script src="./vendor/three.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js';document.head.appendChild(s);"></script>
+</head>
+<body>
+  <dialog id="rampCars" class="action-dialog" aria-labelledby="rampCarTitle">
+    <header>
+      <strong id="rampCarTitle"></strong>
+      <button type="button">Закрити</button>
+    </header>
+    <output aria-live="polite"></output>
+    <input type="search" hidden autocomplete="off" placeholder="Пошук авто або водія" aria-label="Пошук авто або водія">
+    <div id="rampCarList"></div>
+  </dialog>
+  <dialog id="employeeMenu" class="action-dialog" aria-labelledby="employeeName">
+    <strong id="employeeName"></strong>
+    <button id="employeeReport">Звіт по роботі</button>
+    <button id="employeeRoute">Камери на маршруті</button>
+    <button id="employeeWrite">Надіслати повідомлення</button>
+  </dialog>
+  <dialog id="routeDialog" class="action-dialog" aria-labelledby="routeTitle">
+    <header><strong id="routeTitle"></strong><form method="dialog"><button>Закрити</button></form></header>
+    <p id="routeSummary"></p>
+    <ol id="routeList"></ol>
+    <small id="routeNote"></small>
+  </dialog>
+  <dialog id="employeeMessage" class="action-dialog" aria-labelledby="messageTitle">
+    <form>
+      <strong id="messageTitle"></strong>
+      <label>Режим повідомлення
+        <select name="mode">
+          <option value="text">Текст</option>
+          <option value="speech">Озвучити текст</option>
+          <option value="signal">Звуковий сигнал</option>
+          <option value="alert">Сигнал, текст і голос</option>
+          <option value="ping">Перевірити зв’язок</option>
+          <option value="battery">Запитати заряд</option>
+        </select>
+      </label>
+      <label id="employeeText">Текст повідомлення
+        <textarea name="message" rows="5" required></textarea>
+      </label>
+      <output aria-live="polite"></output>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="button">Скасувати</button>
+        <button type="submit" class="primary">Надіслати</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="cameraPreview" hidden></div>
+  <div id="canvas-container"></div>
+  <div id="overviewAisles" aria-label="Проїзди в огляді мережі"></div>
+  <div id="crosshair"></div>
+  <div id="toast"></div>
+
+  <div id="hud-top">
+    <div><strong>W / ↑</strong> — рух за курсором або прицілом, <strong>S / ↓</strong> — назад. Ведіть мишу вгору або вниз для зміни висоти. <strong>A / D</strong> — убік, <strong>E / Space</strong> — підйом, <strong>Q</strong> — спуск, <strong>Shift</strong> — прискорення. Клік по сцені вмикає огляд мишею, <strong>Esc</strong> повертає курсор.</div>
+    <div style="margin-top:4px"><b style="color:#67d9ff">Сторона 1</b> · <b style="color:#ffb45a">Сторона 2</b> · На підлозі — номер місця, ↑ — яруси над тунелем</div>
+    <div style="color: var(--muted); margin-top: 4px;">
+      Координати: <span id="camCoords">X: 0.0, Y: 1.7, Z: 0.0</span> • Секція: <span id="camZone">—</span> • FPS: <span id="fpsCounter">0</span>
+    </div>
+  </div>
+
+  <div id="palletPreview" hidden>
+    <header>
+      <button type="button">Відкрити в новій вкладці ↗</button>
+      <button type="button" id="closePallet" aria-label="Закрити лист вкладення">×</button>
+    </header>
+    <div id="palletContents"></div>
+  </div>
+  <details id="cell-inspector" open>
+    <summary class="cell-title">
+      <span id="palletHeading">Готові палети</span>
+      <span id="inspCode">Наведіть на комірку</span>
+      <span id="inspStatusBadge" class="badge">—</span>
+      <span class="inspector-toggle"><span>Згорнути ▾</span><span>Розгорнути ▴</span></span>
+    </summary>
+    <div id="palletCodes"></div>
+    <div id="addressRow" class="cell-row" hidden style="align-items:center;gap:8px">
+      <div style="min-width:0">Штрихкод комірки<strong id="addressValue" style="display:block;color:#67d9ff;overflow-wrap:anywhere"></strong></div>
+      <div id="addressQr"></div>
+    </div>
+    <div class="cell-row"><span>Зона / Проїзд / Сторона:</span><span id="inspAisleSide">—</span></div>
+    <div class="cell-row"><span>№ від рампи / Ярус:</span><span id="inspSeqLevel">—</span></div>
+    <div style="display:flex;align-items:center;gap:12px">
+      <div id="inspPhoto" style="flex:1;min-width:0"></div>
+      <div style="text-align:right">Кількість<strong id="inspQty" style="display:block;font-size:20px;color:#5eead4">—</strong></div>
+    </div>
+    <div class="cell-row" style="align-items:center;gap:8px"><span>Штрихкод товару</span><span id="inspBarcode" style="overflow-wrap:anywhere">—</span><div id="inspQr"></div></div>
+    <div id="inspPacking" hidden style="color:#5eead4;margin:6px 0"></div>
+    <div id="inspGoods" hidden></div>
+    <div class="cell-row"><span>SKU:</span><span id="inspSku" style="overflow-wrap:anywhere;min-width:0">—</span></div>
+    <div style="margin-top: 8px;">
+      <button id="btnTpInspected" style="width: 100%;" disabled>Телепорт до комірки</button>
+    </div>
+  </details>
+
+  <div id="minimap-box">
+    <div id="minimap-header">
+      <span>План складу (M ← → A) • клік = телепорт</span>
+      <button id="btnToggleMinimap" style="padding:2px 6px; font-size:10px;">Згорнути</button>
+    </div>
+    <canvas id="minimapCanvas" width="310" height="260"></canvas>
+  </div>
+
+  <button id="panelToggle" aria-controls="side-panel" aria-expanded="true">Згорнути ›</button>
+  <aside id="side-panel">
+    <div class="section">
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap">
+        <label style="color:var(--text);font-size:13px">
+          <input id="hideCells" type="checkbox" checked autocomplete="off" style="width:auto"> Сховати комірки
+        </label>
+        <a href="../docs/user-guide.html" target="_blank" rel="noopener" style="color:#67d9ff;font-size:13px"
+           title="Відкрити інструкцію в новій вкладці">Інструкція ↗</a>
+      </div>
+      <label style="color:var(--text);font-size:13px">
+        <input id="showPersons" type="checkbox" checked style="width:auto"> Працівники · <span id="personCount">0</span>
+      </label>
+      <div style="font-size:12px"><span style="color:#ff9861">■ Карщики</span>　<span style="color:#47e4b5">● Вантажники</span>　<span style="color:#bc95ff">◆ Комірники</span></div>
+      <label title="Розрахований маршрут між двома останніми адресами">
+        <input id="animatePersons" type="checkbox" checked style="width:auto"> Анімація переміщення
+      </label>
+      <div id="personList"></div>
+      <label style="margin-top:8px"><input type="checkbox" id="showReady" checked style="width:auto"> Показувати готові палети</label>
+      <label for="filterNetwork">Мережа</label>
+      <select id="filterNetwork"><option value="">Усі мережі</option></select>
+      <label for="filterDelivery" style="margin-top:8px">↳ № відвантаження · точний збіг</label>
+      <div id="deliveryPicker">
+        <input id="filterDelivery" type="search" autocomplete="off" placeholder="Введіть або виберіть номер" aria-controls="deliveryNumbers">
+        <button id="deliveryDetails" disabled>Деталі</button>
+      </div>
+      <div id="deliveryNumbers" hidden></div>
+      <small id="deliveryPoint" hidden style="color:#67d9ff;overflow-wrap:anywhere"></small>
+      <button id="locateReady" hidden></button>
+    </div>
+    <div class="section">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span class="section-header">Показники (К / С / З / Б)</span>
+        <select id="kpiAisleFilter" style="width:auto; padding:3px 6px; font-size:11px;">
+          <option value="ALL">Весь склад</option>
+          <option value="ZONE_AF">Крило A–F (1–56)</option>
+          <option value="ZONE_GM">Крило G–M (1–30)</option>
+        </select>
+      </div>
+      <div class="grid-4">
+        <div class="kpi-box"><span>К (Всього)</span><strong id="kpiK">0</strong></div>
+        <div class="kpi-box"><span>С (Вільні)</span><strong id="kpiS" style="color:#e2e8f0">0</strong></div>
+        <div class="kpi-box"><span>З (Зайняті)</span><strong id="kpiZ" style="color:#60a5fa">0</strong></div>
+        <div class="kpi-box"><span>Б (Блок.)</span><strong id="kpiB" style="color:#f87171">0</strong></div>
+      </div>
+      <div class="grid-2">
+        <button id="btnEnterLook" class="primary">Огляд мишею</button>
+        <button id="btnResetStart">На старт (рампи)</button>
+      </div>
+      <div class="grid-3">
+        <button id="btnCamCross" style="font-size:11px; padding:5px 4px;">Тунель 22–24</button>
+        <button id="btnCamRamp" style="font-size:11px; padding:5px 4px;">Рампа / Ваги</button>
+        <button id="btnCamTop" style="font-size:11px; padding:5px 4px;">Огляд зверху</button>
+      </div>
+      <button id="receivingView" style="color:#5eead4">Надходження · Z-1-1</button>
+      <details id="receivingAddress" hidden>
+        <summary style="cursor:pointer">Штрихкод комірки Z-1-1</summary>
+        <div id="receivingQr" style="overflow-wrap:anywhere"></div>
+      </details>
+      <div id="receivingPages" hidden style="text-align:center">
+        <button id="receivingPrev">‹ Назад</button> <span></span> <button id="receivingNext">Далі ›</button>
+      </div>
+      <button id="outsideRamps">Огляд рамп ззовні</button>
+      <small style="color:var(--muted)">Правий клік на рампі — призначити авто</small>
+      <div id="loadLegend" hidden style="font-size:12px">
+        <span style="color:#ffbe52">□ За планом</span> · <span style="color:#4ade80">■ Завантажено</span>
+      </div>
+      <div id="rampList" class="grid-2" style="grid-template-columns:repeat(2,minmax(0,1fr))" aria-label="Стан рамп"></div>
+      <label style="font-size:12px">
+        <input type="checkbox" id="showLeased" autocomplete="off" style="width:auto"> Показувати орендовані проїзди K, L, M і рампу №5
+      </label>
+      <label style="margin-top:8px;color:#fbbf24;font-size:12px">
+        <input type="checkbox" id="showCameras" checked style="width:auto"> Показувати камери · рожеві — зовнішні
+      </label>
+      <label for="securityCamera">Затримайте курсор на камері для перегляду відео</label>
+      <div style="display:flex;gap:6px">
+        <select id="securityCamera" style="flex:1;min-width:0"><option value="">Усі камери (57)</option></select>
+        <button id="openStream" style="width:auto">Відео</button>
+        <button id="showSecurityCamera" style="width:auto">Перейти</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-header">Телепорт за адресою (напр. A1-21-5)</div>
+      <div class="grid-2">
+        <div>
+          <label>Адреса комірки</label>
+          <input type="text" id="tpAddressInput" value="A1-21-5" placeholder="A1-21-5" />
+        </div>
+        <div style="display:flex; align-items:flex-end;">
+          <button id="btnTeleportAddr" class="primary" style="width:100%;">Телепорт</button>
+        </div>
+      </div>
+      <div class="grid-4">
+        <div>
+          <label>Проїзд</label>
+          <select id="tpAisle"></select>
+        </div>
+        <div>
+          <label>Сторона</label>
+          <select id="tpSide">
+            <option value="1">1 (Ліво)</option>
+            <option value="2">2 (Право)</option>
+          </select>
+        </div>
+        <div>
+          <label id="tpSeqLabel">№ (1–56)</label>
+          <input type="number" id="tpSeq" min="1" max="56" value="21" />
+        </div>
+        <div>
+          <label>Ярус (1–7)</label>
+          <input type="number" id="tpLevel" min="1" max="7" value="5" />
+        </div>
+      </div>
+      <button id="btnTeleportParts">Телепорт за параметрами</button>
+    </div>
+
+    <div class="section">
+      <div class="grid-2">
+        <button id="legendTab" aria-pressed="false" aria-controls="statusLegend">Легенда</button>
+        <button id="filterTab" class="primary" aria-pressed="true" aria-controls="cellFilters">Фільтри</button>
+      </div>
+      <details id="dataWarnings" hidden open style="color:#fcd34d;font-size:12px;margin:8px 0">
+        <summary style="cursor:pointer"></summary>
+        <div style="white-space:pre-line;max-height:145px;overflow:auto;overflow-wrap:anywhere"></div>
+      </details>
+      <div id="cellFilters">
+        <label for="filterBarcode">Штрихкод · точний збіг</label>
+        <input id="filterBarcode" type="search" autocomplete="off" placeholder="Введіть або відскануйте ШК">
+        <label for="filterOp">Залишок у комірці</label>
+        <div class="grid-2">
+          <select id="filterOp">
+            <option value="">Будь-який</option>
+            <option value="lt">&lt; Менше</option>
+            <option value="le">≤ Не більше</option>
+            <option value="eq">= Дорівнює</option>
+            <option value="ne">≠ Не дорівнює</option>
+            <option value="ge">≥ Не менше</option>
+            <option value="gt">&gt; Більше</option>
+          </select>
+          <input id="filterQty" aria-label="Кількість для порівняння" type="number" step="any" value="0" disabled>
+        </div>
+        <button id="filterNegative">Менше нуля</button>
+        <label style="display:flex;gap:7px;align-items:center;color:var(--text);font-size:12px">
+          <input id="filterStaff" type="checkbox" style="width:auto"> Лише комірки з працівниками
+        </label>
+        <div id="filterCount" role="status" style="font-size:12px;color:#67d9ff"></div>
+        <div class="grid-2">
+          <button id="nextMatch" class="primary">До збігу</button>
+          <button id="clearFilters">Скинути фільтри</button>
+        </div>
+      </div>
+      <div id="statusLegend" hidden>
+      <div class="legend-item"><span class="swatch" style="background:#e2e8f0"></span><span>Вільна</span></div>
+      <div class="legend-item"><span class="swatch" style="background:#cbd5e1; color:#dc2626">X</span><span>Вільна заблокована (X)</span></div>
+      <div class="legend-item"><span class="swatch" style="background:#ef4444; color:#fff">X</span><span>З товаром заблокована (X)</span></div>
+      <div class="legend-item"><span class="swatch" style="background:#facc15"></span><span>З шуканим товаром</span></div>
+      <div class="legend-item"><span class="swatch" style="background:#eab308; color:#dc2626">X</span><span>З шуканим товаром заблокована (X)</span></div>
+      <div class="legend-item"><span class="swatch" style="background:#818cf8"></span><span>Набірна</span></div>
+      <div class="legend-item"><span class="swatch" style="background:#34d399"></span><span>Відповідальне зберігання</span></div>
+      <div class="legend-item"><span class="swatch" style="background:#475569"></span><span>Неліквід</span></div>
+      <div class="legend-item"><span class="swatch" style="background:#60a5fa"></span><span>З товаром</span></div>
+      </div>
+    </div>
+
+    <div class="section" id="syncPanel">
+      <div class="section-header">Синхронізація з API</div>
+      <div id="syncStatus" role="status" style="font-size:12px;margin-bottom:8px">Для синхронізації відкрийте склад через сервер</div>
+      <div id="syncControls" hidden>
+        <div id="syncInfo" style="font-size:11px;margin-top:6px;color:var(--muted)"></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-header">Дані комірок (JSON)</div>
+      <input hidden type="file" id="passportFolder" webkitdirectory multiple>
+      <button type="button" style="width:100%;margin-bottom:6px" onclick="document.getElementById('passportFolder').click()">Оновити фото з папки passports</button>
+      <input type="file" id="jsonFileInput" accept=".json,application/json" hidden>
+      <div class="grid-2">
+        <button id="jsonOpen" type="button">Вибрати JSON</button>
+        <button id="jsonDownload" type="button" class="primary" disabled>Зберегти JSON</button>
+      </div>
+    </div>
+  </aside>
+
+  <script src="./passport-images.js"></script>
+  <script src="./js/ramps-layer.js"></script>
+  <script src="./vendor/qrcode.js"></script>
+  <script src="./js/packing-layer.js"></script>
+  <script src="./js/ready-layer.js"></script>
+  <script src="./js/receiving-layer.js"></script>
+  <script src="./js/persons-layer.js"></script>
+  <script src="./js/person-actions.js"></script>
+  <script src="./js/report-data.js"></script>
+  <script src="./js/sync-client.js"></script>
+  <script src="./warehouse-config.js"></script>
+  <script src="./js/camera-streams.js"></script>
+  <script>
+    // Реальна схема складу: проїзди справа наліво A -> M
+    // Крило A–F: ряди 1–56, поперечний проїзд-тунель на рядах 22–24 (вільні яруси 1–3, комірки на ярусах 4–7)
+    // Крило G–M: ряди 1–30 у глибині, попереду відкрита зона рампи, воріт та ваг ("ВЕСЫ")
+    const AISLES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'K', 'L', 'M'];
+    const DISPLAY_ORDER_LR = ['M', 'L', 'K', 'I', 'H', 'G', 'F', 'E', 'D', 'C', 'B', 'A'];
+
+    const AISLE_SPECS = {
+      A: { zone: 'AF', maxSeq: 56, hasTunnel: true },
+      B: { zone: 'AF', maxSeq: 56, hasTunnel: true },
+      C: { zone: 'AF', maxSeq: 56, hasTunnel: true },
+      D: { zone: 'AF', maxSeq: 56, hasTunnel: true },
+      E: { zone: 'AF', maxSeq: 56, hasTunnel: true },
+      F: { zone: 'AF', maxSeq: 56, hasTunnel: true },
+      G: { zone: 'GM', maxSeq: 30, hasTunnel: false },
+      H: { zone: 'GM', maxSeq: 30, hasTunnel: false },
+      I: { zone: 'GM', maxSeq: 30, hasTunnel: false },
+      K: { zone: 'GM', maxSeq: 30, hasTunnel: false },
+      L: { zone: 'GM', maxSeq: 30, hasTunnel: false },
+      M: { zone: 'GM', maxSeq: 30, hasTunnel: false }
+    };
+
+    // АПС кориг СКЛАД (Дисна), PDF с. 18, план першого поверху.
+    // Поворот 90° за годинниковою стрілкою. Початок координат на Л/5½.
+    // Метри. Прив'язки стелажів і воріт інтерпольовані за сіткою осей.
+    const PLAN = {
+      spanX: 11.4, spanZ: 6, baysX: 6, baysZ: 9,
+      rackStart: 0.4, afEnd: 53.1, gmEnd: 29.6,
+      dockDepth: 39.2, wall: 0.5,
+      gates: [[5.5,2], [9,2.85], [14.45,2.85], [19.9,2.85], [25.3,2.85]]
+    };
+    const CONFIG = {
+      levels: 7,
+      get cellW() { return (PLAN.afEnd - PLAN.rackStart) / this.afMaxSeq; },
+      cellD: 1.1,
+      cellH: 1.1,
+      get aisleW() { return PLAN.spanX / 2 - this.cellD * 2 - this.backRackGap; },
+      backRackGap: 0.4,
+      tunnelSeqStart: 22,
+      tunnelSeqEnd: 24,
+      tunnelOpenLevels: 3, // яруси 1..3 вільні для проїзду, 4..7 — комірки над тунелем
+      afMaxSeq: 56,
+      gmMaxSeq: 30,
+      eyeHeight: 1.7
+    };
+
+    const STATUS_STYLES = {
+      free:           { label: 'Вільна', color: 0x94a3b8, hex: '#e2e8f0', opacity: 0.14, blocked: false, hasCargo: false },
+      free_blocked:   { label: 'Вільна заблокована (X)', color: 0x94a3b8, hex: '#94a3b8', opacity: 0.42, blocked: true, hasCargo: false },
+      busy_blocked:   { label: 'З товаром заблокована (X)', color: 0xef4444, hex: '#ef4444', opacity: 0.65, blocked: true, hasCargo: true },
+      target:         { label: 'З шуканим товаром', color: 0xfacc15, hex: '#facc15', opacity: 0.65, blocked: false, hasCargo: true },
+      target_blocked: { label: 'З шуканим товаром заблокована', color: 0xeab308, hex: '#eab308', opacity: 0.65, blocked: true, hasCargo: true },
+      picking:        { label: 'Набірна', color: 0x818cf8, hex: '#818cf8', opacity: 0.58, blocked: false, hasCargo: true },
+      consignment:    { label: 'Відповідальне зберігання', color: 0x34d399, hex: '#34d399', opacity: 0.58, blocked: false, hasCargo: true },
+      illiquid:       { label: 'Неліквід', color: 0x475569, hex: '#475569', opacity: 0.62, blocked: false, hasCargo: true },
+      busy:           { label: 'З товаром', color: 0x60a5fa, hex: '#60a5fa', opacity: 0.58, blocked: false, hasCargo: true }
+    };
+
+    function isCellAvailable(aisleCode, seq, level) {
+      const spec = AISLE_SPECS[aisleCode];
+      if (!spec) return false;
+      if (seq < 1 || seq > spec.maxSeq || level < 1 || level > CONFIG.levels) return false;
+      if (spec.hasTunnel && seq >= CONFIG.tunnelSeqStart && seq <= CONFIG.tunnelSeqEnd && level <= CONFIG.tunnelOpenLevels) {
+        return false; // Проїзд-тунель на ярусах 1–3
+      }
+      return true;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => { el.style.display = 'none'; }, 2600);
+    }
+
+    function startWarehouseApp() {
+      if (startWarehouseApp._started) return;
+      startWarehouseApp._started = true;
+
+      const THREE = window.THREE;
+      const hasThree = Boolean(THREE && THREE.WebGLRenderer && THREE.InstancedMesh);
+
+      const tpAisleSel = document.getElementById('tpAisle');
+      const kpiAisleSel = document.getElementById('kpiAisleFilter');
+      AISLES.forEach((a) => {
+        const spec = AISLE_SPECS[a];
+        const o1 = document.createElement('option');
+        o1.value = a;
+        o1.textContent = `${a} (1–${spec.maxSeq})`;
+        tpAisleSel.appendChild(o1);
+
+        const o2 = document.createElement('option');
+        o2.value = a;
+        o2.textContent = `Проїзд ${a} (1–${spec.maxSeq})`;
+        kpiAisleSel.appendChild(o2);
+      });
+
+      const tpSeqInput = document.getElementById('tpSeq');
+      const tpSeqLabel = document.getElementById('tpSeqLabel');
+      function syncSeqBounds() {
+        const spec = AISLE_SPECS[tpAisleSel.value] || { maxSeq: 56 };
+        tpSeqInput.max = spec.maxSeq;
+        tpSeqLabel.textContent = `№ (1–${spec.maxSeq})`;
+        if (Number(tpSeqInput.value) > spec.maxSeq) tpSeqInput.value = spec.maxSeq;
+      }
+      tpAisleSel.addEventListener('change', syncSeqBounds);
+      syncSeqBounds();
+
+      // Геометрія реального складу
+      const rackPairPitch = PLAN.spanX / 2;
+      const totalWidthX = PLAN.spanX * PLAN.baysX;
+      const totalLengthZ = PLAN.spanZ * PLAN.baysZ;
+      const axis1Z = -totalLengthZ / 2;
+      const backWallZ = axis1Z + PLAN.rackStart;
+      const frontBoundZ = axis1Z + PLAN.afEnd;
+      const gmFrontZ = axis1Z + PLAN.gmEnd;
+      const crossSouthZ = frontBoundZ - (CONFIG.tunnelSeqStart - 1) * CONFIG.cellW; // межа ряду 21/22
+      const crossNorthZ = frontBoundZ - CONFIG.tunnelSeqEnd * CONFIG.cellW;        // межа ряду 24/25
+      const leasedAisles = new Set(['M', 'L', 'K']);
+      const showLeased = document.getElementById('showLeased');
+      const aisleVisible = aisle => showLeased.checked || !leasedAisles.has(aisle);
+      const leasedGroup = hasThree ? new THREE.Group() : null;
+      const closedGate = hasThree ? new THREE.Group() : null;
+      const leasedObstacles = [], closedObstacles = [];
+      let readyRecords = [], workerRecords = [];
+      function syncLeased() {
+        for (const select of [tpAisleSel, kpiAisleSel]) {
+          for (const option of select.options) option.hidden = option.disabled = !aisleVisible(option.value);
+          if (!aisleVisible(select.value)) select.selectedIndex = 0;
+        }
+        syncSeqBounds();
+        ramps.showLeased(showLeased.checked);
+        if (scene) {
+          scene.remove(showLeased.checked ? closedGate : leasedGroup);
+          scene.add(showLeased.checked ? leasedGroup : closedGate);
+        }
+      }
+      const deliveryInput = document.getElementById('filterDelivery');
+      const deliveryPoint = document.getElementById('deliveryPoint');
+      const deliveryDetails = document.getElementById('deliveryDetails');
+      const deliveryList = document.getElementById('deliveryNumbers');
+      const locateReady = document.getElementById('locateReady');
+      let readyIndex = 0;
+      function updateReadyShortcut() {
+        const count = readyLayer.matches().filter(p => p.fullReady).length;
+        locateReady.hidden = !count || !hasThree;
+        locateReady.textContent = '✓ До підсвічених палет · ' + count;
+        readyIndex = 0;
+      }
+      locateReady.onclick = () => {
+        const pallets = readyLayer.matches().filter(p => p.fullReady);
+        if (!pallets.length) return;
+        const pallet = pallets[readyIndex++ % pallets.length];
+        readyLayer.focus(pallet);
+        if (pallet.truck) showToast(pallet.name);
+        else showToast('№ ' + pallet.deliveries.filter(d => deliveryInfo.get(d.number)?.ready)
+          .map(d => d.number).join(', ') + ' · ' + pallet.cell);
+      };
+      let deliveryInfo = new Map();
+      let deliveryPoints = new Map();
+      let detailNumbers = [];
+      let detailNetworks = new Map();
+      function matchesDetailNetwork(number) {
+        return !networkInput.value || detailNetworks.get(number)?.has(networkInput.value);
+      }
+      function hasDetails(number) {
+        const details = deliveryInfo.get(number)?.details;
+        return details != null && details !== '';
+      }
+      function selectedReports() {
+        const number = deliveryKey(deliveryInput.value);
+        return detailNumbers.filter(id => (!number || id === number) && matchesDetailNetwork(id));
+      }
+      function openSelectedReport(number) {
+        if (!selectedReports().includes(number)) return;
+        openDeliveryReport(number,deliveryPoints.get(number),deliveryInfo.get(number).details,showToast);
+      }
+      function deliveryProgress(element, info) {
+        element.classList.toggle('delivery-ready', !!info?.ready);
+        element.classList.toggle('delivery-zero', info?.percent === 0);
+        return info?.percent == null ? 'Немає даних' : info.percent.toLocaleString('uk-UA') + '%';
+      }
+      function showDeliveryPoint() {
+        const number = deliveryKey(deliveryInput.value);
+        const info = matchesDetailNetwork(number) ? deliveryInfo.get(number) : null;
+        const progress = deliveryProgress(deliveryInput, info);
+        const matching = selectedReports();
+        const hint = !detailNumbers.length ? 'У звіті немає деталей відвантажень'
+          : !matching.length ? (number ? 'Для вибраного відвантаження немає деталей.' : 'Для цієї мережі немає деталей.')
+          : !number && matching.length === 1 ? 'Деталі для № ' + matching[0] : '';
+        deliveryPoint.textContent = [deliveryPoints.get(number), info && 'Готовність: ' + progress, hint].filter(Boolean).join(' · ');
+        deliveryPoint.hidden = !deliveryPoint.textContent;
+        deliveryDetails.disabled = !matching.length;
+        deliveryDetails.title = deliveryDetails.disabled ? hint : 'Переглянути деталі відвантажень';
+      }
+      deliveryDetails.onclick = () => {
+        const matching = selectedReports();
+        if (matching.length === 1) openSelectedReport(matching[0]);
+        else if (matching.length > 1) showDeliveryList('', true);
+      };
+      function showDeliveryList(query = '', detailsOnly = false) {
+        const search = deliveryKey(query).toLowerCase();
+        deliveryList.dataset.detailsOnly = String(detailsOnly);
+        const reports = detailsOnly ? new Set(selectedReports()) : null;
+        for (const button of deliveryList.children) {
+          button.hidden = detailsOnly ? !reports.has(button.value) : !button.value.toLowerCase().includes(search);
+        }
+        deliveryList.hidden = detailsOnly && !reports.size;
+        deliveryList.scrollTop = 0;
+      }
+      deliveryInput.onfocus = deliveryInput.onclick = () => showDeliveryList();
+      deliveryInput.onkeydown = event => {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          deliveryList.querySelector('button:not([hidden])')?.focus();
+        }
+        if (event.key === 'Escape' || event.key === 'Enter') deliveryList.hidden = true;
+      };
+      function closeDeliveryList(event) {
+        if (event.target !== deliveryInput && !deliveryList.contains(event.target)) deliveryList.hidden = true;
+      }
+      document.addEventListener('pointerdown', closeDeliveryList);
+      document.addEventListener('focusin', closeDeliveryList);
+      deliveryList.onkeydown = event => {
+        event.stopPropagation();
+        if (event.key === 'Escape') {
+          deliveryInput.focus();
+          deliveryList.hidden = true;
+        }
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        event.preventDefault();
+        const buttons = [...deliveryList.querySelectorAll('button:not([hidden])')];
+        const index = buttons.indexOf(event.target) + (event.key === 'ArrowDown' ? 1 : -1);
+        if (index < 0) deliveryInput.focus();
+        else buttons[index]?.focus();
+      };
+      deliveryList.onclick = event => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        if (deliveryList.dataset.detailsOnly === 'true') {
+          deliveryList.hidden = true;
+          openSelectedReport(button.value);
+          return;
+        }
+        deliveryInput.value = button.value;
+        deliveryList.hidden = true;
+        showDeliveryPoint();
+        refreshCells();
+      };
+      const networkInput = document.getElementById('filterNetwork');
+      let delivery = null, deliveryIndex = 0;
+      function matchesDelivery(record) {
+        return !delivery || record?.deliveries?.some(({network,number}) =>
+          (!delivery.network || network === delivery.network) &&
+          (!delivery.number || number === delivery.number));
+      }
+      function palletVisible(record) {
+        if (record.truck) return !docks[record.truck.index].leased || showLeased.checked;
+        return aisleVisible(cellMeta[addrToIndex.get(record.cell)].aisle);
+      }
+      function distinctPallets(records) {
+        // Місце у плані авто не додає другу палету до залишку на складі.
+        const floor = new Set(records.filter(p => !p.truck && p.barcode).map(p => p.barcode));
+        return records.filter(p => p.truck?.actual !== false || !floor.has(p.barcode));
+      }
+      function updateReady() {
+        readyLayer.update(readyRecords.filter(record => matchesDelivery(record) && palletVisible(record)), deliveryInfo);
+        showPalletCodes();
+        updateReadyShortcut();
+      }
+      function updateWorkers() {
+        staffCells = staff.update(workerRecords.filter(matchesDelivery));
+      }
+      function updateDeliveryOptions() {
+        const selected = networkInput.value;
+        const records = showReady.checked ? distinctPallets(readyRecords.filter(palletVisible)) : [];
+        if (document.getElementById('showPersons').checked) {
+          for (const worker of workerRecords) {
+            if (['loader','forklift','other'].includes(worker?.type) && resolveWorkerPlace(worker.place)) records.push(worker);
+          }
+        }
+        const {networks,numbers,points} = deliveryCounts(records, selected);
+        // Звіти доступні незалежно від видимості працівників, палет і проїздів.
+        detailNumbers = [...deliveryInfo.keys()].filter(hasDetails);
+        detailNetworks = new Map(detailNumbers.map(number => [number,new Set()]));
+        for (const record of [...workerRecords,...readyRecords]) {
+          for (const {number,network,point} of record?.deliveries ?? []) {
+            if (!detailNetworks.has(number)) continue;
+            if (network) detailNetworks.get(number).add(network);
+            if (point && (!selected || network === selected)) {
+              if (!points.has(number)) points.set(number,new Set());
+              points.get(number).add(point);
+            }
+          }
+        }
+        for (const number of deliveryInfo.keys()) {
+          if (!numbers.has(number) && matchesDetailNetwork(number)) numbers.set(number,0);
+        }
+        deliveryPoints = new Map([...points].map(([number,names]) => [number,[...names].join(', ')]));
+        showDeliveryPoint();
+        if (selected && !networks.has(selected)) networks.set(selected,0);
+        const collator = new Intl.Collator('uk',{numeric:true});
+        const dates = new Map([...numbers.keys()].map(n => [n,deliveryDateKey(n)]));
+        const sortedNumbers = [...numbers].sort(([a],[b]) => dates.get(b) - dates.get(a) || collator.compare(a,b));
+        networkInput.replaceChildren(new Option('Усі мережі',''),
+          ...[...networks].sort(([a],[b]) => collator.compare(a,b)).map(([name,count]) => new Option(name + ' · палет: ' + count,name)));
+        networkInput.value = selected;
+        deliveryList.replaceChildren(...sortedNumbers.map(([number,count]) => {
+          const button = document.createElement('button');
+          button.value = number;
+          const info = deliveryInfo.get(number);
+          const progress = deliveryProgress(button, info);
+          button.textContent = (info?.ready ? '✓ ' : '') + number + ' · ' + progress;
+          const caption = document.createElement('small');
+          const networkNames = [...(detailNetworks.get(number) ?? [])].join(', ') || 'Мережу не визначено';
+          caption.textContent = [hasDetails(number) && networkNames, deliveryPoints.get(number),
+            'Палет: ' + count, hasDetails(number) && 'Є деталі'].filter(Boolean).join(' · ');
+          button.append(caption);
+          return button;
+        }));
+        if (!deliveryList.hidden) showDeliveryList(deliveryInput.value, deliveryList.dataset.detailsOnly === 'true');
+      }
+      function deliveryMatches() {
+        const people = document.getElementById('showPersons').checked ? document.querySelectorAll('#personList button') : [];
+        const pallets = distinctPallets(readyLayer.matches());
+        return {people,pallets};
+      }
+      showLeased.onchange = () => {
+        syncLeased();
+        hoverPallet(null);
+        updateReady();
+        updateWorkers();
+        updateDeliveryOptions();
+        refreshCells();
+      };
+      const gmCellW = (gmFrontZ - backWallZ) / CONFIG.gmMaxSeq;
+
+      function getAisleCenterX(aisleCode) {
+        const colLR = DISPLAY_ORDER_LR.indexOf(aisleCode);
+        return -totalWidthX / 2 + rackPairPitch / 2 + colLR * rackPairPitch;
+      }
+
+      const wingDividerX = (getAisleCenterX('G') + getAisleCenterX('F')) / 2;
+
+      // 11111.mxl — ім’я об’єкта, центр рамки в сітці MXL, напрямок піктограми.
+      const cameraLayout = [
+        ['VK04', 197.5, 77, 'E'],
+        ['VK06', 162, 58.5, 'S'],
+        ['VK07', 182, 76.5, 'SW'],
+        ['VK08', 182, 73, 'NW'],
+        ['VK09', 182, 58.5, 'SW'],
+        ['VK10', 155, 58, 'SW'],
+        ['VK11', 1, 57, 'E'],
+        ['VK46', 355.5, 0.5, 'W'],
+        ['VK47', 347.5, 2.5, 'S'],
+        ['VK48', 317, 2, 'S'],
+        ['VK49', 287.5, 2, 'S'],
+        ['VK50', 258, 2, 'S'],
+        ['VK51', 228, 2, 'S'],
+        ['VK52', 198, 2, 'S'],
+        ['VK55', 166, 2.5, 'S'],
+        ['VK56', 136, 2.5, 'S'],
+        ['VK57', 105.5, 2.5, 'S'],
+        ['VK58', 75.5, 2.5, 'S'],
+        ['VK59', 45.5, 2.5, 'S'],
+        ['VK60', 15, 2.5, 'S'],
+        ['VK62', 348, 43.5, 'N'],
+        ['VK63', 348, 49.5, 'S'],
+        ['VK64', 317.5, 49.5, 'S'],
+        ['VK65', 317.5, 43.5, 'N'],
+        ['VK66', 287, 43.5, 'N'],
+        ['VK67', 287, 49.5, 'S'],
+        ['VK68', 257, 43.5, 'N'],
+        ['VK69', 258, 49.5, 'S'],
+        ['VK70', 227.5, 43.5, 'N'],
+        ['VK71', 228, 49.5, 'S'],
+        ['VK72', 198, 43.5, 'N'],
+        ['VK73', 198, 49.5, 'S'],
+        ['VK77', 348.5, 73.5, 'N'],
+        ['VK79', 318, 73.5, 'N'],
+        ['VK81', 287.5, 73.5, 'N'],
+        ['VK83', 257.5, 73.5, 'N'],
+        ['VK85', 228.5, 73.5, 'N'],
+        ['VK87', 198, 73.5, 'N'],
+        ['VK90', 182, 46, 'E'],
+        ['VK91', 163.5, 44, 'S'],
+        ['VK93', 170.5, 43, 'N'],
+        ['VK94', 182, 53.5, 'NW'],
+        ['VK96', 137, 43, 'N'],
+        ['VK97', 121, 44, 'SE'],
+        ['VK98', 121, 53.5, 'NW'],
+        ['VK99', 103, 44, 'S'],
+        ['VK100', 109.5, 43.5, 'N'],
+        ['VK101', 91, 44, 'S'],
+        ['VK102', 73, 43.5, 'N'],
+        ['VK103', 80, 44, 'SE'],
+        ['VK104', 61, 44, 'SW'],
+        ['VK105', 46, 43.5, 'N'],
+        ['VK106', 20, 44, 'S'],
+        ['VK107', 12.5, 43.5, 'N'],
+        ['VK108', 17, 47, 'NW'],
+        ['VK109', 18.5, 54.5, 'NE'],
+        ['VK110', 1.5, 45.5, 'E']
+      ];
+      const cameraSelect = document.getElementById('securityCamera');
+      const directions = { N:[0,-1], S:[0,1], E:[1,0], W:[-1,0],
+        NE:[1,-1], NW:[-1,-1], SE:[1,1], SW:[-1,1] };
+      const dockWallZ = axis1Z + PLAN.dockDepth - PLAN.wall / 2;
+      const dockOuterZ = dockWallZ + PLAN.wall;
+      const outerMinX = -(totalWidthX + PLAN.wall) / 2;
+      const outerMaxX = -outerMinX;
+      const outerMinZ = axis1Z - PLAN.wall / 2;
+      const outerMaxZ = -outerMinZ;
+      const docks = PLAN.gates.map(([offset, width], index) => ({
+        x: wingDividerX - offset, width, small:index === 0, leased:index === 4
+      }));
+      const westFaceX = wingDividerX - 0.15;
+      // Спрощені контури сходових кліток і допоміжних приміщень.
+      const annexHeight = 6;
+      const annexEndZ = axis1Z + 42.25;
+      const annexes = [
+        [outerMinX, axis1Z+34.45, outerMinX+3.5, annexEndZ],
+        [outerMinX+3.5, dockOuterZ, outerMinX+6.45, annexEndZ],
+        [wingDividerX-3.35, axis1Z+34.45, westFaceX, annexEndZ]
+      ];
+
+      const outside = (x, z) => z > outerMaxZ || z < outerMinZ || x < outerMinX ||
+        x > outerMaxX || (x < westFaceX && z > dockOuterZ);
+
+      // Кріплення на зовнішньому боці фасаду, а не в центрі значка з променем.
+      const exteriorMounts = {
+        VK11: [outerMinX + 0.5, annexEndZ + 0.65],
+        VK10: [getAisleCenterX('G') - 1.9, dockOuterZ + 0.65],
+        VK06: [getAisleCenterX('G') - 0.6, annexEndZ + 0.65],
+        VK09: [westFaceX - 0.7, annexEndZ + 0.7],
+        VK08: [westFaceX - 0.7, frontBoundZ - 0.45],
+        VK07: [westFaceX - 0.7, outerMaxZ + 0.65],
+        VK04: [getAisleCenterX('F'), outerMaxZ + 0.65]
+      };
+      const securityCameras = cameraLayout.map(([id, col, row, direction]) => {
+        const af = col >= 184;
+        const index = Math.max(0, Math.min(5, Math.round((col - (af ? 198 : 16)) / 30)));
+        const aisle = DISPLAY_ORDER_LR[index + (af ? 6 : 0)];
+        const center = (af ? 198 : 16) + 30 * index;
+        const [dx, dz] = directions[direction];
+        let x = getAisleCenterX(aisle) + (col - center) * rackPairPitch / 30;
+        let z, y = 5.2;
+        if (exteriorMounts[id]) {
+          [x, z] = exteriorMounts[id];
+        } else if (row < 5) {
+          z = backWallZ + 0.18;
+        } else if (af) {
+          z = row > 70 ? frontBoundZ + 0.3 : row < 48 ? crossNorthZ - 0.35 : crossSouthZ + 0.35;
+        } else if (id === 'VK90') {
+          x = wingDividerX - 0.65;
+          z = (crossNorthZ + crossSouthZ) / 2;
+          y = CONFIG.tunnelOpenLevels * CONFIG.cellH - 1.65;
+        } else if (id === 'VK110') {
+          x = outerMinX + 1.1;
+          z = crossNorthZ + CONFIG.cellW;
+        } else if (id === 'VK108') {
+          z = crossSouthZ;
+        } else if (row > 52) {
+          // VK94, VK98 і VK109 дивляться від воріт усередину залу.
+          z = dockWallZ - 0.75;
+          if (id === 'VK94') {
+            x = westFaceX - 0.7;
+            y = annexHeight + 1.2;
+          }
+        } else {
+          z = crossNorthZ + (dz < 0 ? -0.35 : 0.55);
+        }
+        // Коригування за реальними ракурсами камер VK46–VK79.
+        const photoCorrections = {
+          VK46: { z:backWallZ + 1.05, y:7.0 },
+          VK47: { z:backWallZ + 1.05, y:7.0 },
+          VK48: { x:getAisleCenterX('B') - 0.1, z:backWallZ + 0.55, y:6.8 },
+          VK62: { x:getAisleCenterX('A'), z:crossNorthZ - 0.15, y:6.8 },
+          VK63: { x:getAisleCenterX('A'), z:crossSouthZ + 0.15, y:6.8 },
+          VK64: { x:getAisleCenterX('B'), z:crossSouthZ + 0.15, y:6.8 },
+          VK65: { x:getAisleCenterX('B'), z:crossNorthZ - 0.15, y:6.8 },
+          VK77: { x:getAisleCenterX('A'), z:frontBoundZ + 0.55, y:6.8 },
+          VK79: { x:getAisleCenterX('B'), z:frontBoundZ + 0.55, y:6.8 }
+        };
+        const photoCorrection = photoCorrections[id];
+        if (photoCorrection) {
+          if (photoCorrection.x !== undefined) x = photoCorrection.x;
+          z = photoCorrection.z ?? z;
+          y = photoCorrection.y ?? y;
+        }
+        const exterior = outside(x, z);
+        const zone = exterior ? 'Зовні' : id === 'VK90' ? 'Тунель' :
+          !af && z > crossNorthZ ? 'Рампа' : 'Проїзд ' + aisle;
+        cameraSelect.add(new Option(id + ' · ' + zone + ' · ' + direction, id));
+        return { id, x, z, dx, dz, y, exterior, zone, direction };
+      });
+
+      const showCameras = document.getElementById('showCameras');
+      const preview = document.getElementById('cameraPreview');
+      let cameraLayer, hoverId = null, previewTimer;
+
+      function closePreview() {
+        clearTimeout(previewTimer);
+        hoverId = null;
+        preview.hidden = true;
+        preview.replaceChildren();
+      }
+
+      function hoverCamera(id, x, y) {
+        if (!showCameras.checked || document.hidden || !document.hasFocus()) id = null;
+        if (id === hoverId) return;
+        closePreview();
+        if (!id) return;
+        hoverId = id;
+        previewTimer = setTimeout(() => {
+          const url = cameraStreams(id);
+          if (!url) return;
+          const title = document.createElement('strong');
+          title.textContent = id;
+          const frame = document.createElement('iframe');
+          frame.title = 'Трансляція ' + id;
+          frame.allow = 'autoplay';
+          frame.referrerPolicy = 'no-referrer';
+          frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+          frame.src = url;
+          const hint = document.createElement('span');
+          hint.textContent = 'Клік по камері відкриє відео в новій вкладці';
+          preview.append(title, frame, hint);
+          preview.hidden = false;
+          const w = preview.offsetWidth, h = preview.offsetHeight;
+          preview.style.left = Math.max(6, x + w + 20 < innerWidth ? x + 16 : x - w - 16) + 'px';
+          preview.style.top = Math.max(6, Math.min(y - h / 2, innerHeight - h - 6)) + 'px';
+        }, 750);
+      }
+
+      showCameras.onchange = () => {
+        closePreview();
+        if (cameraLayer) {
+          if (showCameras.checked) scene.add(cameraLayer);
+          else scene.remove(cameraLayer);
+        }
+        redrawPlans();
+      };
+      window.addEventListener('blur', closePreview);
+      window.addEventListener('resize', closePreview);
+      document.addEventListener('visibilitychange', closePreview);
+      document.addEventListener('pointerlockchange', closePreview);
+
+      function openStream(id) {
+        closePreview();
+        if (!id) return showToast('Виберіть камеру зі списку');
+        const url = cameraStreams(id);
+        if (!url) return showToast('Немає параметрів для ' + id);
+        cameraSelect.value = id;
+        if (document.pointerLockElement) document.exitPointerLock();
+        window.open(url, '_blank', 'noopener,noreferrer');
+        drawMinimap();
+        if (fallbackCtx) drawPlanOnCanvas(fallbackCtx, fallbackCanvas.width, fallbackCanvas.height, true);
+      }
+      document.getElementById('openStream').addEventListener('click', () => openStream(cameraSelect.value));
+
+      function locateSecurityCamera() {
+        const cam = securityCameras.find(c => c.id === cameraSelect.value);
+        if (cam && camera) {
+          const { x, y, z, dx, dz } = cam;
+          setCameraLook(x + dx * 0.45, y, z + dz * 0.45, x + dx * 12, 1.5, z + dz * 12);
+        }
+        if (fallbackCtx) drawPlanOnCanvas(fallbackCtx, fallbackCanvas.width, fallbackCanvas.height, true);
+        drawMinimap();
+      }
+      cameraSelect.addEventListener('change', locateSecurityCamera);
+      document.getElementById('showSecurityCamera').addEventListener('click', locateSecurityCamera);
+
+      function getCellWorldPos(aisleCode, side, seq, level) {
+        const aisleX = getAisleCenterX(aisleCode);
+        const offsetX = CONFIG.aisleW / 2 + CONFIG.cellD / 2;
+        const x = side === '1' ? aisleX - offsetX : aisleX + offsetX;
+        const y = (level - 0.5) * CONFIG.cellH;
+        let z;
+        if (AISLE_SPECS[aisleCode].zone === 'AF') {
+          z = frontBoundZ - (seq - 0.5) * CONFIG.cellW;
+        } else {
+          z = gmFrontZ - (seq - 0.5) * gmCellW;
+        }
+        return hasThree ? new THREE.Vector3(x, y, z) : { x, y, z };
+      }
+
+      let scene, camera, renderer, cellsMesh, cargoMesh, blockMesh;
+      let cellMeta = [];
+      const stockedByAisle = new Map(AISLES.map(a => [a, new Set()]));
+      let addrToIndex = new Map();
+      let obstacles = [];
+      let inspectedMeta = null;
+      let yaw = 0, pitch = 0;
+      let collidesFn = null;
+      const rackRows = new Map();
+
+      // Перевіряємо тільки ряди стелажів, яких торкається гравець.
+      function blockingCell(pos) {
+        const radius = 0.35;
+        for (const [x, row] of rackRows) {
+          if (Math.abs(pos.x - x) > CONFIG.cellD / 2 + radius) continue;
+          for (const cell of row.cells) {
+            if (!cell.visible || Math.abs(pos.z - cell.pos.z) > row.halfWidth + radius) continue;
+            if (pos.y + 0.15 >= cell.pos.y - CONFIG.cellH / 2 &&
+                pos.y - CONFIG.eyeHeight <= cell.pos.y + CONFIG.cellH / 2) return cell;
+          }
+        }
+        return null;
+      }
+      const keys = new Set();
+
+      let fallbackCanvas = null, fallbackCtx = null;
+      const minimapCanvas = document.getElementById('minimapCanvas');
+      const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
+      let minimapCollapsed = false;
+
+      let planRevision = 0;
+      function redrawPlans() {
+        planRevision++;
+        drawMinimap();
+        if (fallbackCtx) drawPlanOnCanvas(fallbackCtx, fallbackCanvas.width, fallbackCanvas.height, true);
+      }
+
+      const panelToggle = document.getElementById('panelToggle');
+      const sidePanel = document.getElementById('side-panel');
+      function resizeScene() {
+        if (!renderer) return;
+        const left = sidePanel.getBoundingClientRect().left;
+        const width = left > 240 ? Math.floor(left) : innerWidth;
+        document.body.style.setProperty('--scene-width', width + 'px');
+        camera.aspect = width / innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(width, innerHeight);
+        if (document.body.classList.contains('network-overview')) showNetworkOverview();
+      }
+      function endNetworkOverview() {
+        document.body.classList.remove('network-overview');
+      }
+      panelToggle.addEventListener('click', () => {
+        const closed = document.body.classList.toggle('panel-closed');
+        const pager = document.getElementById('receivingPages');
+        if (closed) document.body.append(pager);
+        else document.getElementById('receivingView').after(pager);
+        panelToggle.setAttribute('aria-expanded', String(!closed));
+        panelToggle.textContent = closed ? '‹ Панель' : 'Згорнути ›';
+        resizeScene();
+        redrawPlans();
+      });
+
+      function viewRamps(index, record) {
+        if (!camera) return showToast('Огляд рамп доступний у режимі 3D');
+        const overview = index === undefined;
+        const lastDock = docks.filter(d => !d.leased || showLeased.checked).at(-1);
+        const center = overview ? (docks[0].x + lastDock.x) / 2 : docks[index].x;
+        if (record?.palletCount) {
+          const spec = vehicleSpec(record.weight);
+          const length = spec.length;
+          const cargoZ = dockOuterZ + length * (spec.van ? .28 : .39);
+          const height = Math.max(length*.85, length*.68/camera.aspect);
+          setCameraLook(center + length*.08, spec.height + height, cargoZ,
+            center, spec.height*.45, cargoZ);
+          drawMinimap();
+          return;
+        }
+        const distance = overview ? Math.max(23, 11 + 22 / camera.aspect) : 14;
+        const shift = overview ? 0 : (docks[index] === lastDock ? 4 : -4);
+        setCameraLook(center + shift, overview ? 9 : 4.7, dockOuterZ + distance,
+          center, 2.8, dockOuterZ + 3);
+        drawMinimap();
+      }
+      document.getElementById('outsideRamps').onclick = () => viewRamps();
+      const selectRampCar = createRampCarPicker(showToast);
+      function openRampCars(index) {
+        keys.clear();
+        closePreview();
+        hoverPallet(null);
+        selectRampCar(index + 1);
+      }
+      const ramps = createRampLayer(docks, dockWallZ, dockOuterZ, viewRamps, openRampCars);
+
+      const scalesX = (getAisleCenterX('H') + getAisleCenterX('I')) / 2;
+      const scalesZ = gmFrontZ + 2.2;
+      const scaleCenters = [scalesX - 1.5, scalesX + 1.5];
+
+      const readyLayer = createReadyLayer({
+        THREE,getScene:()=>scene,resolve:code=>cellMeta[addrToIndex.get(code)],
+        center:getAisleCenterX,aisleWidth:CONFIG.aisleW,
+        truckPosition:truck=>truckPalletPosition(truck,docks[truck.index].x,dockOuterZ),
+        focus(p) {
+          if (camera) {
+            const y=p.y+p.height/2;
+            if (p.truck) setCameraLook(p.x+p.sign*1.4,y+3,p.z+1.2,p.x,y,p.z);
+            else setCameraLook(p.x+p.sign*1.4,y+.42,p.z,p.x,y,p.z);
+            drawMinimap();
+          }
+          openPallet(p,(renderer?.domElement.clientWidth ?? innerWidth)/2,innerHeight/2);
+        }
+      });
+      const showReady = document.getElementById('showReady');
+      showReady.onchange = () => {
+        readyLayer.setVisible(showReady.checked);
+        hoverPallet(null);
+        showPalletCodes();
+        updateReadyShortcut();
+        updateDeliveryOptions();
+        if (delivery) refreshCells();
+        else redrawPlans();
+      };
+      const firstScale = {
+        code: 'ВЕСЫ', aisle: 'I', isScale: true,
+        pos: { x: scaleCenters[0], z: scalesZ }
+      };
+      function resolveWorkerPlace(place) {
+        if (String(place ?? '').trim().toUpperCase() === firstScale.code) return firstScale;
+        const p = parseAddress(place);
+        if (!p || !aisleVisible(p.aisle)) return null;
+        return cellMeta[addrToIndex.get(p.aisle + p.side + '-' + p.seq + '-' + p.level)];
+      }
+      const employeeActions = createEmployeeActions(showToast, showRouteCameras);
+      const staff = createPersonLayer({
+        onContext: employeeActions,
+        THREE, getScene: () => scene, aisleCenter: getAisleCenterX, redraw: redrawPlans,
+        onDayChange(midnight) {
+          const current = currentWorkers(workerRecords, midnight);
+          if (current.length === workerRecords.length) return;
+          workerRecords = current;
+          staff.recordEvents(current);
+          hoverPallet(null);
+          updateWorkers();
+          updateDeliveryOptions();
+          refreshCells();
+          if (document.body.classList.contains('network-overview')) showNetworkOverview();
+        },
+        crossZ: (crossNorthZ + crossSouthZ) / 2,
+        resolvePlace: resolveWorkerPlace,
+        focus(person) {
+          const { cell, x, z } = person;
+          if (cell.isScale && !person.route) {
+            setCameraLook(x, 2.6, z + 4, x, 1.35, z);
+          } else if (person.lane == null) {
+            const viewX = x + (x > 0 ? -4 : 4);
+            setCameraLook(viewX, 1.65, z, x, 1.35, z);
+          } else {
+            const limit = AISLE_SPECS[person.lane].zone === 'AF' ? frontBoundZ : gmFrontZ;
+            const viewZ = z + 4 > limit ? z - 4 : z + 4;
+            setCameraLook(getAisleCenterX(person.lane), 2.1, viewZ, x, 1.35, z);
+          }
+          setInspected(cell);
+          redrawPlans();
+        }
+      });
+
+      function showRouteCameras(person) {
+        const dialog = document.getElementById('routeDialog');
+        const list = document.getElementById('routeList');
+        const summary = document.getElementById('routeSummary');
+        const note = document.getElementById('routeNote');
+        document.getElementById('routeTitle').textContent = 'Камери на маршруті · ' + person.name;
+        list.replaceChildren();
+        const trip = staff.lastTrip(person);
+        dialog.showModal();
+        dialog.scrollTop = 0;
+        if (!trip) {
+          summary.textContent = 'Поточна адреса · ' + person.cell.code;
+          note.textContent = 'Потрібні дві послідовні події цього працівника. Історія накопичується з моменту відкриття сторінки.';
+          return;
+        }
+        const label = event => [event.cell.code, event.time].filter(Boolean).join(' · ');
+        summary.textContent = label(trip.previous) + ' → ' + label(trip.current);
+        if (!trip.route) {
+          note.textContent = 'Між цими подіями місце працівника на плані не змінилося.';
+          return;
+        }
+        // Test the physical racks even when their display is switched off.
+        const ray = hasThree && new THREE.Ray();
+        const point = hasThree && new THREE.Vector3();
+        const walls = obstacles.concat(showLeased.checked ? leasedObstacles : closedObstacles);
+        function blocked(cam, x, z) {
+          if (!ray) return false;
+          ray.origin.set(cam.x,cam.y,cam.z);
+          ray.direction.set(x-cam.x,1.5-cam.y,z-cam.z);
+          const lengthSq = ray.direction.lengthSq();
+          ray.direction.normalize();
+          const crosses = box => !box.containsPoint(ray.origin) && ray.intersectBox(box,point) &&
+            point.distanceToSquared(ray.origin) < lengthSq;
+          if (walls.some(crosses)) return true;
+          for (const row of rackRows.values()) {
+            if (ray.intersectsBox(row.bounds) && row.cells.some(cell => crosses(cell.bounds))) return true;
+          }
+          return false;
+        }
+        const matches = routeCameras(trip.route, securityCameras, blocked);
+        const start = trip.previous.stamp, end = trip.current.stamp;
+        const validTimes = Number.isFinite(start) && Number.isFinite(end) && end > start;
+        for (const {cam, distance} of matches) {
+          const row = document.createElement('li');
+          const caption = document.createElement('span');
+          caption.textContent = cam.id + ' · ' + cam.zone;
+          const info = document.createElement('small');
+          info.textContent = 'Від старту ≈ ' + Math.round(distance) + ' м · ' + cam.direction;
+          caption.append(info);
+          const recording = cameraRecordingUrl(cam.id, start, end);
+          const video = document.createElement(recording ? 'a' : 'button');
+          video.textContent = 'Запис';
+          if (recording) {
+            video.href = recording;
+            video.target = '_blank';
+            video.rel = 'noopener noreferrer';
+            video.title = 'Відкрити архів ' + cam.id + ' між подіями';
+          } else {
+            video.disabled = true;
+            info.textContent += validTimes ? ' · Немає параметрів камери' : ' · Недоступний час запису';
+          }
+          row.append(caption);
+          if (camera) {
+            const go = document.createElement('button');
+            go.textContent = 'Перейти';
+            go.onclick = () => {
+              dialog.close();
+              cameraSelect.value = cam.id;
+              locateSecurityCamera();
+            };
+            row.append(go);
+          }
+          row.append(video);
+          list.append(row);
+        }
+        note.textContent = (matches.length ? 'Порядок за першою можливою появою в кадрі. ' : 'Камер із можливим оглядом не знайдено. ') +
+          'Оцінка за схемою складу (кут 90°, до 35 м)' + (ray ? '' : ' без урахування перешкод') +
+          (validTimes ? '. Запис починається за 30 с до попередньої події й закінчується через 30 с після поточної.' :
+            '. Для архіву потрібен коректний час обох подій у порядку зростання.');
+      }
+
+      const receiving = createReceiving({
+        docks, wallZ:dockWallZ, redraw:redrawPlans, photo:productPhoto, hover:hoverPallet,
+        focus(x,z) {
+          if (!hasThree) return showToast('Z-1-1 · Натисніть на палету на плані біля рамп 1–4');
+          setCameraLook(x, Math.max(8, 14/camera.aspect + 1.8), z+.05, x,.6,z);
+          redrawPlans();
+        }
+      });
+      const plateBatches = [];
+      let visibleCells = [], staffCells = new Set();
+      const hideCells = document.getElementById('hideCells');
+      hideCells.onchange = refreshCells;
+      const barcodeInput = document.getElementById('filterBarcode');
+      const quantityInput = document.getElementById('filterQty');
+      const operatorInput = document.getElementById('filterOp');
+      const staffInput = document.getElementById('filterStaff');
+      const filterTab = document.getElementById('filterTab');
+      const legendTab = document.getElementById('legendTab');
+      const nextMatch = document.getElementById('nextMatch');
+      const compareQty = {
+        lt: (a,b) => a < b, le: (a,b) => a <= b, eq: (a,b) => a === b,
+        ne: (a,b) => a !== b, ge: (a,b) => a >= b, gt: (a,b) => a > b
+      };
+      function showFilters(open) {
+        document.getElementById('statusLegend').hidden = open;
+        document.getElementById('cellFilters').hidden = !open;
+        for (const tab of [filterTab, legendTab]) {
+          const selected = tab === filterTab ? open : !open;
+          tab.classList.toggle('primary', selected);
+          tab.setAttribute('aria-pressed', String(selected));
+        }
+      }
+      legendTab.onclick = () => showFilters(false);
+      filterTab.onclick = () => showFilters(true);
+
+      function refreshCells() {
+        const number = deliveryKey(deliveryInput.value);
+        const network = networkInput.value;
+        if (number !== (delivery?.number ?? '') || network !== (delivery?.network ?? '')) {
+          delivery = number || network ? {number,network} : null;
+          if (!network) endNetworkOverview();
+          deliveryIndex = 0;
+          hoverPallet(null);
+          updateWorkers();
+          updateReady();
+        }
+        const barcode = barcodeInput.value.trim();
+        const compare = compareQty[operatorInput.value];
+        const threshold = quantityInput.valueAsNumber;
+        quantityInput.disabled = !compare;
+        const active = Boolean(delivery || barcode || compare || staffInput.checked);
+        const hidden = hideCells.checked;
+        let matchedCells = 0;
+        visibleCells = cellMeta.filter(cell => {
+          cell.matchesFilters = !delivery && aisleVisible(cell.aisle) &&
+            (!barcode || cell.barcode === barcode || cell.goods?.some(row => row.barcode === barcode) === true) &&
+            (!compare || (Number.isFinite(threshold) && compare(cell.qty, threshold))) &&
+            (!staffInput.checked || staffCells.has(cell));
+          if (cell.matchesFilters) matchedCells++;
+          cell.visible = !hidden && cell.matchesFilters;
+          return cell.visible;
+        });
+        const incomingCount = receiving.filter(barcode,compare,threshold,Boolean(delivery) || staffInput.checked);
+        const {people,pallets} = delivery ? deliveryMatches() : {people:[],pallets:[]};
+        const count = delivery ? people.length + pallets.length : visibleCells.length + Number(incomingCount>0);
+        const filterCount = delivery ? count : matchedCells + Number(incomingCount>0);
+        filterTab.textContent = active ? 'Фільтри • ' + filterCount : 'Фільтри';
+        document.getElementById('filterCount').textContent = delivery
+          ? 'Палет: ' + count + ' · У працівників: ' + people.length + ' · Готові: ' + pallets.length
+          : compare && !Number.isFinite(threshold)
+          ? 'Введіть кількість для порівняння'
+          : hidden ? 'Комірки приховано · Збігів: ' + matchedCells
+          : 'Показано комірок: ' + visibleCells.length + ' з ' + cellMeta.length;
+        if (active && incomingCount) document.getElementById('filterCount').textContent += ' · Палети Z-1-1: '+incomingCount;
+        nextMatch.disabled = !active || !count || !hasThree;
+        nextMatch.textContent = count > 1 ? 'Наступний збіг' : 'До збігу';
+
+        if (cellsMesh) {
+          // Після скидання фільтра комірка може знову з’явитися в точці огляду.
+          const overlap = blockingCell(camera.position);
+          if (overlap) {
+            const safe = camera.position.clone();
+            safe.x = getAisleCenterX(overlap.aisle);
+            if (!collidesFn(safe)) camera.position.copy(safe);
+          }
+          cellsMesh.count = visibleCells.length;
+          packingLayer.reset();
+          cargoMesh.count = blockMesh.count = 0;
+          visibleCells.forEach(drawCell);
+          for (const mesh of [cellsMesh, cargoMesh, blockMesh]) {
+            // Межі всього складу незмінні навіть після фільтрації.
+            mesh.boundingSphere ??= new THREE.Sphere(new THREE.Vector3(), Math.hypot(totalWidthX/2,totalLengthZ/2,CONFIG.cellH*CONFIG.levels));
+            mesh.instanceMatrix.needsUpdate = true;
+            if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+          }
+          // Адресні таблички мають спільну текстуру для кожного проїзду.
+          for (const { cells, geometry, indices } of plateBatches) {
+            let count = 0;
+            cells.forEach((cell, i) => {
+              if (!cell.visible) return;
+              for (let j = 0; j < 6; j++) geometry.index.array[count++] = indices[i * 6 + j];
+            });
+            geometry.setDrawRange(0, count);
+            geometry.index.needsUpdate = true;
+          }
+        }
+        if (inspectedMeta) setInspected(inspectedMeta);
+        recalculateKPI();
+        redrawPlans();
+      }
+
+      let sceneRefreshScheduled = false;
+      function scheduleSceneRefresh() {
+        if (sceneRefreshScheduled) return;
+        sceneRefreshScheduled = true;
+        requestAnimationFrame(() => {
+          sceneRefreshScheduled = false;
+          refreshCells();
+        });
+      }
+
+      networkInput.onchange = () => {
+        deliveryInput.value = '';
+        updateDeliveryOptions();
+        refreshCells();
+        if (networkInput.value) showNetworkOverview();
+      };
+      deliveryInput.oninput = () => {
+        showDeliveryList(deliveryInput.value);
+        showDeliveryPoint();
+        refreshCells();
+      };
+      barcodeInput.oninput = quantityInput.oninput = refreshCells;
+      operatorInput.onchange = staffInput.onchange = refreshCells;
+      document.getElementById('filterNegative').onclick = () => {
+        operatorInput.value = 'lt';
+        quantityInput.value = '0';
+        refreshCells();
+      };
+      document.getElementById('clearFilters').onclick = () => {
+        networkInput.value = deliveryInput.value = barcodeInput.value = operatorInput.value = '';
+        updateDeliveryOptions();
+        quantityInput.value = '0';
+        staffInput.checked = false;
+        refreshCells();
+      };
+      let lastMatch = null;
+      nextMatch.onclick = () => {
+        if (delivery) {
+          const {people,pallets} = deliveryMatches();
+          const count = people.length + pallets.length;
+          if (!count) return;
+          const index = deliveryIndex++ % count;
+          if (index < people.length) people[index].click();
+          else readyLayer.focus(pallets[index - people.length]);
+          return;
+        }
+        const nextIndex = visibleCells.indexOf(lastMatch) + 1;
+        if (nextIndex >= visibleCells.length && receiving.hasMatches()) {
+          lastMatch = null;
+          return receiving.view();
+        }
+        if (!visibleCells.length) return;
+        const index = nextIndex % visibleCells.length;
+        lastMatch = visibleCells[index];
+        teleportToAddress(lastMatch.code);
+      };
+
+      function recalculateKPI() {
+        const filter = kpiAisleSel.value;
+        let totalK = 0, freeS = 0, busyZ = 0, blockedB = 0;
+
+        for (let i = 0; i < cellMeta.length; i++) {
+          const m = cellMeta[i];
+          if (!m.matchesFilters) continue;
+          if (filter === 'ZONE_AF' && AISLE_SPECS[m.aisle].zone !== 'AF') continue;
+          if (filter === 'ZONE_GM' && AISLE_SPECS[m.aisle].zone !== 'GM') continue;
+          if (filter !== 'ALL' && filter !== 'ZONE_AF' && filter !== 'ZONE_GM' && m.aisle !== filter) continue;
+
+          totalK++;
+          const st = STATUS_STYLES[m.status] || STATUS_STYLES.free;
+          if (st.blocked) blockedB++;
+          if (st.hasCargo || m.qty > 0) busyZ++;
+          if (m.status === 'free' && !st.blocked && m.qty === 0) freeS++;
+        }
+
+        document.getElementById('kpiK').textContent = totalK;
+        document.getElementById('kpiS').textContent = freeS;
+        document.getElementById('kpiZ').textContent = busyZ;
+        document.getElementById('kpiB').textContent = blockedB;
+      }
+
+      // Ключем є рядок, щоб не втрачати початкові нулі штрихкоду.
+      const placeholder = new Image();
+      placeholder.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="360" height="216" viewBox="0 0 360 216">
+          <rect width="360" height="216" rx="12" fill="#e8f0f6"/>
+          <g stroke="#48677d" stroke-width="5" stroke-linejoin="round" fill="#c0d5e2">
+            <path d="M125 58l55-27 55 27v61l-55 28-55-28z"/>
+            <path d="M125 58l55 27 55-27M180 85v62M153 44l55 27v22" fill="none"/>
+          </g>
+          <text x="180" y="188" font-family="sans-serif" font-size="24" text-anchor="middle" fill="#304d62">Фото відсутнє</text>
+        </svg>`);
+      window.passportImages ??= {};
+      let sources = window.passportImages;
+      const photoCache = new Map();
+      function productPhoto(barcode) {
+        if (!/^[0-9]{1,64}$/.test(barcode)) barcode = '';
+        const cached = photoCache.get(barcode);
+        if (cached) {
+          cached.used = performance.now();
+          return cached;
+        }
+        // Не утримуємо в пам’яті оригінали фото з усіх відвіданих проїздів.
+        if (photoCache.size >= 192) {
+          const oldest = [...photoCache].sort((a,b) => a[1].used-b[1].used);
+          for (const [key] of oldest.slice(0,32)) photoCache.delete(key);
+        }
+        const files = sources[barcode] || [];
+        const candidates = !barcode ? [] : window.livePassports
+          ? ['./photo/' + barcode, ...files]
+          : location.protocol === 'file:' || sources !== window.passportImages
+            ? files : ['./passports/' + barcode + '/image_2.png', ...files];
+        const photo = { image: null, used:performance.now() };
+        photoCache.set(barcode, photo);
+        let index = 0;
+        function loadNext() {
+          if (index >= candidates.length) {
+            photo.image = placeholder;
+            photo.missingSince = performance.now();
+            if (inspectedMeta && photoCache.get(barcode) === photo && (inspectedMeta.barcode || '') === barcode) {
+              showPhoto(inspectedMeta);
+            }
+            return;
+          }
+          const source = candidates[index++];
+          const img = new Image();
+          const url = typeof source === 'string' ? source : URL.createObjectURL(source);
+          const release = () => { if (url.startsWith('blob:')) URL.revokeObjectURL(url); };
+          img.decoding = "async";
+          img.onerror = () => { release(); loadNext(); };
+          img.onload = () => {
+            release();
+            photo.image = img;
+            if (inspectedMeta?.barcode === barcode && photoCache.get(barcode) === photo) {
+              showPhoto(inspectedMeta);
+            }
+          };
+          img.src = url;
+        }
+        loadNext();
+        return photo;
+      }
+
+      function showPhoto(meta) {
+        const holder = document.getElementById('inspPhoto');
+        const occupied = STATUS_STYLES[meta.status].hasCargo || meta.qty !== 0 || meta.barcode || meta.sku;
+        const image = occupied && productPhoto(meta.barcode).image;
+        holder.replaceChildren();
+        if (image) {
+          const preview = image;
+          preview.alt = image === placeholder ? 'Фото відсутнє' : meta.sku;
+          preview.style.cssText = 'display:block;max-width:100%;height:110px;object-fit:contain;margin:6px auto;background:white;border-radius:5px';
+          preview.style.filter = meta.qty === 0 ? 'grayscale(100%) contrast(55%)' : 'none';
+          holder.appendChild(preview);
+        }
+      }
+
+      document.getElementById('passportFolder').addEventListener('change', e => {
+        const folders = {};
+        for (const file of e.target.files) {
+          const parts = file.webkitRelativePath.split('/');
+          if (parts.length !== 3 || !/^\d+$/.test(parts[1]) ||
+              !/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(file.name)) continue;
+          (folders[parts[1]] ||= []).push(file);
+        }
+        for (const files of Object.values(folders)) files.sort((a, b) => a.name.localeCompare(b.name));
+        sources = folders;
+        photoCache.clear();
+        if (inspectedMeta) showPhoto(inspectedMeta);
+        showToast('Папок із фото: ' + Object.keys(folders).length);
+        e.target.value = '';
+      });
+
+      // Один растровий зразок на ШК для всіх етикеток. Чотири модулі білого поля.
+      const qrCache = new Map();
+      function barcodeQr(value) {
+        if (!value || value.length > 256 || typeof qrcode !== 'function') return null;
+        if (qrCache.has(value)) return qrCache.get(value);
+        qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+        const code = qrcode(0, 'M');
+        code.addData(value, /^[0-9]+$/.test(value) ? 'Numeric' : 'Byte');
+        code.make();
+        const n = code.getModuleCount();
+        const step = Math.floor(132 / (n+8));
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = (n+8)*step;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.fillStyle = '#000';
+        for (let y=0; y<n; y++) for (let x=0; x<n; x++) {
+          if (code.isDark(y,x)) ctx.fillRect((x+4)*step,(y+4)*step,step,step);
+        }
+        if (qrCache.size >= 256) qrCache.delete(qrCache.keys().next().value);
+        qrCache.set(value,canvas);
+        return canvas;
+      }
+
+      function appendQr(holder, barcode) {
+        const src = barcodeQr(barcode);
+        if (!src) return;
+        const canvas = src.cloneNode();
+        canvas.setAttribute('aria-label','QR-код '+barcode);
+        canvas.style.cssText = 'display:block;flex:none;image-rendering:pixelated';
+        canvas.getContext('2d').drawImage(src,0,0);
+        holder.append(canvas);
+      }
+
+      function showGoods(panel, rows, title) {
+        panel.replaceChildren();
+        panel.hidden = !rows?.length;
+        if (panel.hidden) return;
+        const heading = document.createElement('h4');
+        heading.textContent = title;
+        panel.append(heading);
+        for (const item of rows) {
+          const line = document.createElement('div');
+          line.className = 'goods-row';
+          const name = document.createElement('span');
+          name.textContent = [item.sku,item.barcode].filter(Boolean).join(' · ');
+          if ('boxes' in item) {
+            const info = document.createElement('small');
+            info.style.cssText = 'display:block;color:#8fdecf;margin-top:3px';
+            info.textContent = item.boxes == null ? 'Місткість короба невідома' :
+              'Коробів · '+item.boxes+' × '+item.box+' шт. · Пляшок окремо · '+item.bottles;
+            name.append(info);
+          }
+          const qty = document.createElement('b');
+          qty.textContent = item.qty + ' шт.';
+          line.append(name,qty);
+          if (panel.id === 'inspGoods') {
+            line.style.flexWrap = 'wrap';
+            line.style.alignItems = 'center';
+            appendQr(line,item.barcode);
+          }
+          panel.append(line);
+        }
+        panel.scrollTop = 0;
+      }
+
+      const previewPanel = document.getElementById('palletPreview');
+      const palletPanel = document.getElementById('palletContents');
+      const palletCodes = document.getElementById('palletCodes');
+      const inspector = document.getElementById('cell-inspector');
+      function showPalletCodes(target) {
+        const direct = target?.items ?? (target?.load ? [target] : []);
+        const pallets = direct.length ? direct : readyLayer.atCell(inspectedMeta?.code);
+        inspector.classList.toggle('pallet-mode', direct.length > 0);
+        palletCodes.replaceChildren();
+        for (const p of pallets) {
+          const row = document.createElement('div');
+          row.className = 'cell-row';
+          const caption = document.createElement('div');
+          caption.textContent = p.truck ? 'Палета · рампа №' + (p.truck.index + 1) : 'Готова палета · ' + p.cell;
+          const value = document.createElement('strong');
+          value.textContent = p.barcode || 'Штрихкод відсутній';
+          caption.append(value);
+          row.append(caption);
+          appendQr(row, p.barcode);
+          palletCodes.append(row);
+        }
+      }
+      let hoveredLoader = null;
+      function hoverPallet(person) {
+        if (person === hoveredLoader) return;
+        hoveredLoader = person;
+        showPalletCodes(person);
+      }
+
+      let resumeMouseLook = false;
+      function openPallet(person, x, y) {
+        const sections = (person.items || [person]).map(p => ({
+          title: 'Палета · ' + p.name, rows: p.pallet, empty: 'Порожня палета'
+        }));
+        openSheet(sections, x, y, person);
+      }
+
+      function openCells(cells, x, y) {
+        const sections = cells.map(cell => {
+          const status = (STATUS_STYLES[cell.status] || STATUS_STYLES.free).label;
+          const title = ['Комірка ' + cell.code, status, cell.addressBarcode].filter(Boolean).join(' · ');
+          const rows = cell.goods?.length ? cell.goods :
+            (cell.sku || cell.barcode || cell.qty ? [{sku:cell.sku, barcode:cell.barcode, qty:cell.qty}] : []);
+          const pack = cell.packing;
+          const note = pack ? 'Коробів · ' + pack.boxes + ' × ' + pack.box +
+            ' шт. · Окремих пляшок · ' + pack.bottles + ' · Палета · ' + cell.qty + ' / ' + pack.pallet + ' шт.' : '';
+          return {title, rows, note, empty:'Немає товарів'};
+        });
+        openSheet(sections, x, y);
+      }
+
+      function openSheet(sections, x, y, person = null) {
+        resumeMouseLook = !!renderer && document.pointerLockElement === renderer.domElement;
+        if (resumeMouseLook) document.exitPointerLock();
+        closePreview();
+        hoverPallet(person);
+        palletPanel.replaceChildren();
+        palletPanel.hidden = false;
+        for (const {title, rows, empty, note} of sections) {
+          const section = document.createElement('section');
+          showGoods(section, rows, title);
+          if (section.hidden) {
+            section.hidden = false;
+            section.textContent = title + ' · ' + empty;
+          }
+          if (note) {
+            const info = document.createElement('p');
+            info.textContent = note;
+            section.append(info);
+          }
+          palletPanel.append(section);
+        }
+        previewPanel.hidden = false;
+        previewPanel.scrollTop = 0;
+        if (person?.item) {
+          const img = productPhoto(person.item.barcode).image;
+          if (img && !palletPanel.querySelector('img')) {
+            const preview = img.cloneNode();
+            preview.style.cssText = 'display:block;width:100%;height:130px;object-fit:contain;background:white';
+            palletPanel.append(preview);
+          }
+        }
+        previewPanel.style.left = Math.max(8, x + 20 + previewPanel.offsetWidth > innerWidth
+          ? x - previewPanel.offsetWidth - 16 : x + 16) + 'px';
+        previewPanel.style.top = Math.max(8, Math.min(y+12, innerHeight-previewPanel.offsetHeight-8)) + 'px';
+      }
+      function closePallet(restore = true) {
+        if (previewPanel.hidden) return;
+        previewPanel.hidden = true;
+        const resume = resumeMouseLook && restore;
+        resumeMouseLook = false;
+        if (resume && document.pointerLockElement !== renderer.domElement) {
+          renderer.domElement.requestPointerLock?.()?.catch(() => {
+            showToast('Натисніть «Огляд мишею», щоб продовжити керування');
+          });
+        }
+      }
+      document.addEventListener('pointerdown', event => {
+        if (previewPanel.contains(event.target)) return;
+        // Handle the scene click after pointerup so it cannot reopen the same pallet.
+        if (resumeMouseLook && event.target === renderer.domElement && event.button === 0) return;
+        closePallet(false);
+      });
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closePallet();
+      });
+      previewPanel.addEventListener('click', event => {
+        if (event.target.closest('#closePallet')) return closePallet();
+        const tab = window.open('about:blank', '_blank');
+        if (!tab) return showToast('Дозвольте відкриття нової вкладки для листа вкладення');
+        tab.opener = null;
+        const doc = tab.document;
+        doc.documentElement.lang = 'uk';
+        doc.title = 'Лист вкладення';
+        const style = doc.createElement('style');
+        style.textContent = `
+          body { max-width:900px; margin:32px auto; padding:0 16px; font:16px/1.5 system-ui; color:#16283c }
+          .goods-row { display:flex; justify-content:space-between; gap:16px; padding:10px 0; border-bottom:1px solid #ddd }
+          section { overflow-wrap:anywhere }
+          b { white-space:nowrap }
+          small { color:#266459 !important }
+          button { padding:8px 14px; cursor:pointer }
+        `;
+        doc.head.append(style);
+        const copy = doc.createElement('button');
+        copy.textContent = 'Копіювати все';
+        const contents = doc.importNode(palletPanel, true);
+        doc.body.append(copy, contents);
+        copy.onclick = async () => {
+          try {
+            await tab.navigator.clipboard.writeText(contents.innerText);
+            copy.textContent = 'Скопійовано';
+          } catch {
+            tab.getSelection().selectAllChildren(contents);
+            copy.textContent = 'Текст виділено. Натисніть Ctrl+C';
+          }
+        };
+      });
+      window.addEventListener('blur', () => hoverPallet(null));
+      document.getElementById('showPersons').addEventListener('change', () => {
+        hoverPallet(null);
+        updateDeliveryOptions();
+        if (delivery) refreshCells();
+      });
+
+      function setInspected(meta) {
+        if (meta?.visible === false) meta = null;
+        inspectedMeta = meta;
+        showPalletCodes(hoveredLoader);
+        const packingInfo = document.getElementById('inspPacking');
+        const pack = meta?.packing;
+        packingInfo.hidden = !pack;
+        packingInfo.textContent = pack ? 'Коробів · ' + pack.boxes + ' × ' + pack.box +
+          ' шт.   ·   Окремих пляшок · ' + pack.bottles + '   ·   Палета · ' + meta.qty + ' / ' + pack.pallet + ' шт.' : '';
+        const locationCode = meta?.addressBarcode || '';
+        document.getElementById('addressRow').hidden = !locationCode;
+        document.getElementById('addressValue').textContent = locationCode;
+        const addressQr = document.getElementById('addressQr');
+        addressQr.replaceChildren();
+        appendQr(addressQr,locationCode);
+        const mixed = meta?.goods?.length > 1;
+        showGoods(document.getElementById('inspGoods'), mixed ? meta.goods : null, 'Склад комірки');
+        document.getElementById('inspBarcode').parentElement.hidden = mixed;
+        const qrHolder = document.getElementById('inspQr');
+        qrHolder.replaceChildren();
+        appendQr(qrHolder,meta?.barcode);
+        const btn = document.getElementById('btnTpInspected');
+        if (!meta) {
+          btn.disabled = true;
+          document.getElementById('inspCode').textContent = 'Наведіть на комірку';
+          document.getElementById('inspPhoto').replaceChildren();
+          for (const id of ['inspStatusBadge','inspAisleSide','inspSeqLevel','inspSku','inspBarcode','inspQty']) {
+            document.getElementById(id).textContent = '—';
+          }
+          return;
+        }
+        const st = STATUS_STYLES[meta.status] || STATUS_STYLES.free;
+        const zoneName = AISLE_SPECS[meta.aisle].zone === 'AF' ? 'Крило A–F' : 'Крило G–M';
+        document.getElementById('inspCode').textContent = meta.code;
+        document.getElementById('inspStatusBadge').textContent = st.label;
+        document.getElementById('inspAisleSide').textContent = `${zoneName} • ${meta.aisle} / ${meta.side === '1' ? '1 (Ліво)' : '2 (Право)'}`;
+        document.getElementById('inspSeqLevel').textContent = `${meta.seq} / ${meta.level}`;
+        document.getElementById('inspSku').textContent = meta.sku || '—';
+        document.getElementById('inspBarcode').textContent = meta.barcode || '—';
+        showPhoto(meta);
+        document.getElementById('inspQty').textContent = meta.qty ? `${meta.qty} шт.` : '0';
+        btn.disabled = false;
+      }
+
+      let dummy, colorTmp, packingLayer;
+
+      function applyCellStatus(i, statusKey, sku = '', qty = 0, barcode = '', goods = null, packing = null) {
+        const meta = cellMeta[i];
+        if (!meta) return;
+        const st = STATUS_STYLES[statusKey] || STATUS_STYLES.free;
+        meta.status = STATUS_STYLES[statusKey] ? statusKey : 'free';
+        meta.sku = String(sku).trim();
+        meta.goods = goods;
+        meta.packing = packing;
+        meta.barcode = String(barcode).trim();
+        const stocked = stockedByAisle.get(meta.aisle);
+        if (st.hasCargo || qty !== 0 || meta.barcode || meta.sku) stocked.add(meta);
+        else stocked.delete(meta);
+        meta.qty = qty;
+
+      }
+
+      function drawCell(meta, i) {
+        const st = STATUS_STYLES[meta.status];
+        const qty = meta.qty;
+        const depthScale = AISLE_SPECS[meta.aisle].zone === 'AF' ? 1 : gmCellW / CONFIG.cellW;
+        dummy.position.copy(meta.pos);
+        dummy.scale.set(1, 1, depthScale);
+        dummy.updateMatrix();
+        meta.instanceId = i;
+        cellsMesh.setMatrixAt(i, dummy.matrix);
+
+        colorTmp.setHex(st.color);
+        cellsMesh.setColorAt(i, colorTmp);
+
+        if (st.hasCargo || qty > 0) {
+          const ratio = meta.packing ? Math.max(.04,meta.packing.fill) : Math.max(0.35, Math.min(1, (qty || 30) / 100));
+          const cargoY = meta.pos.y - (CONFIG.cellH * 0.62 * (1 - ratio)) / 2;
+          dummy.position.set(meta.pos.x, cargoY, meta.pos.z);
+          dummy.scale.set(1, ratio, depthScale);
+          dummy.updateMatrix();
+          if (meta.packing) {
+            meta.packing.index = cargoMesh.count;
+            meta.packing.matrix = dummy.matrix.clone();
+          }
+          cargoMesh.setColorAt(cargoMesh.count, colorTmp);
+          cargoMesh.setMatrixAt(cargoMesh.count++, dummy.matrix);
+        }
+
+        if (st.blocked) {
+          const faceOffsetX = meta.side === '1' ? CONFIG.cellD * 0.49 : -CONFIG.cellD * 0.49;
+          dummy.position.set(meta.pos.x + faceOffsetX, meta.pos.y, meta.pos.z);
+          dummy.scale.set(1, 1, depthScale);
+          dummy.updateMatrix();
+          blockMesh.setMatrixAt(blockMesh.count++, dummy.matrix);
+        }
+      }
+
+      function showDataWarnings(warnings) {
+        const panel = document.getElementById('dataWarnings');
+        panel.hidden = !warnings.length;
+        panel.querySelector('summary').textContent = 'Попередження щодо даних (' + warnings.length + ')';
+        panel.querySelector('div').textContent = warnings.join('\n');
+      }
+
+      let reportRevision = 0;
+      function applyJsonData(rawOrObj) {
+        const input = typeof rawOrObj === 'string' ? JSON.parse(rawOrObj) : rawOrObj;
+        const parsed = input?.data != null ? warehousePayload(input) : input;
+        const prepared = prepareReport(parsed,addrToIndex,cellMeta.map(m=>m.code),docks.length);
+        commitReport(prepared,prepared.cells.values(),true);
+      }
+
+      function commitReport(report, rows, full) {
+        const {incoming,receivingBarcode,workers,nextRamps,warnings,skippedCount} = report;
+        for (const [code, photo] of photoCache) {
+          if (photo.image === placeholder && performance.now()-photo.missingSince > 60000) photoCache.delete(code);
+        }
+        if (full) {
+          for (const m of cellMeta) {
+            m.addressBarcode = '';
+            applyCellStatus(m.index,'free');
+          }
+        }
+        let changed = full;
+        for (const [barcode,index,...args] of rows) {
+          cellMeta[index].addressBarcode = barcode;
+          applyCellStatus(index,...args);
+          changed = true;
+        }
+        if (incoming) {
+          const qr = document.getElementById('receivingQr');
+          document.getElementById('receivingAddress').hidden = !receivingBarcode;
+          qr.textContent = receivingBarcode;
+          appendQr(qr,receivingBarcode);
+          receiving.set(incoming);
+          changed = true;
+        }
+        if (workers) {
+          hoverPallet(null);
+          workerRecords = currentWorkers(workers);
+          staff.recordEvents(workerRecords);
+          updateWorkers();
+        }
+        if (report.deliveryInfo) deliveryInfo = report.deliveryInfo;
+        if (report.ready) {
+          hoverPallet(null);
+          readyRecords = report.ready;
+          updateReady();
+        } else if (report.deliveryInfo) {
+          readyLayer.setReadiness(deliveryInfo);
+          updateReadyShortcut();
+        }
+        if (nextRamps) ramps.update(nextRamps);
+        if (workers || report.ready || report.deliveryInfo) updateDeliveryOptions();
+        if (workers || report.ready) {
+          if (document.body.classList.contains('network-overview')) showNetworkOverview();
+        }
+        if (changed || (workers && staffInput.checked) || (delivery && (workers || report.ready))) scheduleSceneRefresh();
+        else if (workers || nextRamps || report.ready || report.deliveryInfo) redrawPlans();
+        reportRevision++;
+        showDataWarnings(warnings);
+        if (!full) return;
+
+        const currentAddr = document.getElementById('tpAddressInput').value.trim().toUpperCase();
+        if (cellMeta[addrToIndex.get(currentAddr)]?.visible) {
+          setInspected(cellMeta[addrToIndex.get(currentAddr)]);
+        }
+        if (skippedCount > 0) {
+          showToast(`Застосовано (пропущено ${skippedCount} адрес поза сіткою/в тунелі)`);
+        }
+      }
+
+      function parseAddress(addrStr) {
+        const m = normalizeAddress(addrStr).match(/^([A-Z])([12])-(\d+)-(\d+)$/);
+        if (!m) return null;
+        return { aisle: m[1], side: m[2], seq: Number(m[3]), level: Number(m[4]) };
+      }
+
+      function setCameraLook(posX, posY, posZ, lookX, lookY, lookZ) {
+        if (!hasThree || !camera) return;
+        endNetworkOverview();
+        camera.position.set(posX, posY, posZ);
+        const tmpCam = camera.clone();
+        tmpCam.lookAt(new THREE.Vector3(lookX, lookY, lookZ));
+        const euler = new THREE.Euler().setFromQuaternion(tmpCam.quaternion, 'YXZ');
+        yaw = euler.y;
+        pitch = euler.x;
+        camera.rotation.set(pitch, yaw, 0, 'YXZ');
+      }
+
+      function labelOverviewAisles(centerZ) {
+        camera.updateMatrixWorld(true);
+        const labels = document.getElementById('overviewAisles');
+        labels.replaceChildren();
+        for (const aisle of DISPLAY_ORDER_LR) {
+          if (!aisleVisible(aisle)) continue;
+          const point = new THREE.Vector3(getAisleCenterX(aisle), 0, centerZ).project(camera);
+          if (Math.abs(point.x) > 1) continue;
+          const label = document.createElement('span');
+          label.textContent = aisle;
+          label.style.left = 'clamp(17px, ' + (point.x + 1) * 50 + '%, calc(100% - 17px))';
+          if (leasedAisles.has(aisle)) label.className = 'leased';
+          labels.append(label);
+        }
+      }
+
+      function showNetworkOverview() {
+        if (!camera || !delivery?.network) return;
+        const bounds = new THREE.Box3();
+        for (const p of readyLayer.matches()) {
+          bounds.expandByPoint(new THREE.Vector3(p.x - .5, p.y, p.z - .5));
+          bounds.expandByPoint(new THREE.Vector3(p.x + .5, p.y + p.height, p.z + .5));
+        }
+        staff.extendBounds(bounds);
+        if (bounds.isEmpty()) {
+          endNetworkOverview();
+          showToast('Немає видимих палет цієї мережі');
+          return;
+        }
+        // Залишаємо в кадрі осі проїздів навіть для палет біля краю стелажа.
+        const left = bounds.min.x - rackPairPitch / 2;
+        const right = bounds.max.x + rackPairPitch / 2;
+        for (const aisle of DISPLAY_ORDER_LR) {
+          const x = getAisleCenterX(aisle);
+          if (aisleVisible(aisle) && x >= left && x <= right) {
+            bounds.min.x = Math.min(bounds.min.x, x);
+            bounds.max.x = Math.max(bounds.max.x, x);
+          }
+        }
+        const center = bounds.getCenter(new THREE.Vector3());
+        const size = bounds.getSize(new THREE.Vector3());
+        // Залишаємо запас по краях кадру та місце для кнопки панелі.
+        const verticalSpace = Math.min(.78, Math.max(.4, 1 - 96 / innerHeight));
+        const span = Math.max(size.x / (camera.aspect * .88), size.z / verticalSpace);
+        const height = bounds.max.y + Math.max(5, span / (2 * Math.tan(camera.fov * Math.PI / 360)));
+        camera.far = Math.max(220, height + 20);
+        camera.updateProjectionMatrix();
+        setCameraLook(center.x, height, center.z + .001, center.x, 0, center.z);
+        document.body.classList.add('network-overview');
+        labelOverviewAisles(center.z);
+      }
+
+      function teleportToAddress(addrStr) {
+        if (normalizeAddress(addrStr)==='Z-1-1') return receiving.view();
+        const parsed = parseAddress(addrStr);
+        if (!parsed) {
+          showToast('Формат адреси має бути наприклад A1-21-5');
+          return;
+        }
+        const spec = AISLE_SPECS[parsed.aisle];
+        if (!spec) {
+          showToast('Невідомий проїзд (доступні A–M без J)');
+          return;
+        }
+        if (parsed.seq < 1 || parsed.seq > spec.maxSeq || parsed.level < 1 || parsed.level > CONFIG.levels) {
+          showToast(`Для проїзду ${parsed.aisle} межі: № 1–${spec.maxSeq}, ярус 1–${CONFIG.levels}`);
+          return;
+        }
+        if (!isCellAvailable(parsed.aisle, parsed.seq, parsed.level)) {
+          showToast(`${parsed.aisle}${parsed.side}-${parsed.seq}-${parsed.level}: тунель поперечного проїзду (доступні яруси 4–7)`);
+          return;
+        }
+
+        const normCode = `${parsed.aisle}${parsed.side}-${parsed.seq}-${parsed.level}`;
+        const foundIdx = addrToIndex.get(normCode);
+        if (cellMeta[foundIdx]?.visible === false) return showToast(hideCells.checked
+          ? 'Зніміть прапорець «Сховати комірки» вгорі панелі' : 'Комірка прихована фільтрами');
+        if (foundIdx !== undefined) setInspected(cellMeta[foundIdx]);
+
+        const cellPos = getCellWorldPos(parsed.aisle, parsed.side, parsed.seq, parsed.level);
+        const aisleX = getAisleCenterX(parsed.aisle);
+        const standX = parsed.side === '1' ? aisleX - CONFIG.aisleW * 0.22 : aisleX + CONFIG.aisleW * 0.22;
+        const standY = Math.max(CONFIG.eyeHeight, Math.min(cellPos.y + 0.2, CONFIG.levels * CONFIG.cellH));
+
+        setCameraLook(standX, standY, cellPos.z, cellPos.x, cellPos.y, cellPos.z);
+        drawMinimap();
+        showToast(`Телепорт до ${normCode}`);
+      }
+
+      function drawPlanOnCanvas(ctx, w, h, detailed) {
+        ctx.fillStyle = '#0b1016';
+        ctx.fillRect(0, 0, w, h);
+
+        const available = w - (detailed && !document.body.classList.contains('panel-closed') ? 360 : 0);
+        const margin = detailed ? 42 : 14;
+        const scale = Math.max(1, Math.min((available-2*margin)/(outerMaxX-outerMinX),
+          (h-2*margin)/(outerMaxZ-outerMinZ)));
+        const padY = h/2 + outerMinZ*scale;
+        const worldMinX = outerMinX;
+        const mapX = wx => available/2 + wx*scale;
+        const mapZ = wz => h/2 + wz*scale;
+        const scaleX = scale, scaleZ = scale;
+        ctx.canvas.planScale = scale;
+
+        // Поперечний проїзд (22-24) у крилі A-F та зал рампи під G-M
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+        const rampX = mapX(worldMinX);
+        const rampW = (wingDividerX - worldMinX) * scaleX;
+        const rampY = mapZ(gmFrontZ);
+        const rampH = (dockWallZ - gmFrontZ) * scaleZ;
+        ctx.fillRect(rampX, rampY, rampW, rampH);
+
+        // Поперечний проїзд 22-24 у крилі A-F
+        const afX = mapX(wingDividerX);
+        const afW = (outerMaxX - wingDividerX) * scaleX;
+        ctx.fillRect(afX, mapZ(crossNorthZ), afW, (crossSouthZ - crossNorthZ) * scaleZ);
+
+        for (const x of scaleCenters) {
+          const px = mapX(x);
+          const scalesY = mapZ(scalesZ);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(px - 1.29*scale, scalesY - 1.2*scale, 2.58*scale, 2.4*scale);
+          if (!detailed || w > 600) {
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = '8px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('ВАГИ', px, scalesY + 3, 2.4*scale);
+          }
+        }
+
+        // Г-подібний зовнішній контур і ворота рампи.
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(mapX(outerMinX), mapZ(outerMinZ));
+        ctx.lineTo(mapX(outerMinX), mapZ(dockOuterZ));
+        ctx.lineTo(mapX(westFaceX), mapZ(dockOuterZ));
+        ctx.lineTo(mapX(westFaceX), mapZ(outerMaxZ));
+        ctx.lineTo(mapX(outerMaxX), mapZ(outerMaxZ));
+        ctx.lineTo(mapX(outerMaxX), mapZ(outerMinZ));
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fillStyle = '#354457';
+        for (const [x1,z1,x2,z2] of annexes) {
+          ctx.fillRect(mapX(x1),mapZ(z1),(x2-x1)*scale,(z2-z1)*scale);
+          ctx.strokeRect(mapX(x1),mapZ(z1),(x2-x1)*scale,(z2-z1)*scale);
+        }
+        ramps.draw(ctx, mapX, mapZ, detailed);
+        receiving.draw(ctx,mapX,mapZ);
+
+        // Перегородка між G та F (відкрита на тунелі 22-24)
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(afX, mapZ(backWallZ));
+        ctx.lineTo(afX, mapZ(crossNorthZ));
+        ctx.moveTo(afX, mapZ(crossSouthZ));
+        ctx.lineTo(afX, mapZ(dockWallZ));
+        ctx.stroke();
+
+        // Статичну сітку перемальовуємо тільки після зміни даних або масштабу.
+        const key = [planRevision,w,h,available].join('/');
+        let layer = ctx.canvas.rackLayer;
+        if (layer?.key !== key) {
+          layer = ctx.canvas.rackLayer = document.createElement('canvas');
+          layer.key = key;
+          layer.width = w;
+          layer.height = h;
+          layer.cellMarkers = [];
+          drawRacks(layer.getContext('2d'));
+        }
+        ctx.canvas.cellMarkers = layer.cellMarkers;
+        ctx.drawImage(layer,0,0);
+
+        function drawRacks(ctx) {
+          for (const aisle of DISPLAY_ORDER_LR) {
+            if (!aisleVisible(aisle)) continue;
+            const spec = AISLE_SPECS[aisle];
+            const ax = getAisleCenterX(aisle);
+
+            const leased = leasedAisles.has(aisle);
+            if (leased) {
+              const width = CONFIG.aisleW * scaleX;
+              const height = mapZ(gmFrontZ) - mapZ(backWallZ);
+              ctx.save();
+              ctx.translate(mapX(ax), mapZ(backWallZ));
+              ctx.beginPath();
+              ctx.rect(-width / 2, 0, width, height);
+              ctx.clip();
+              ctx.fillStyle = '#46292b';
+              ctx.fillRect(-width / 2, 0, width, height);
+              ctx.strokeStyle = '#79413d';
+              ctx.lineWidth = 3;
+              for (let y = -width; y < height; y += 10) {
+                ctx.beginPath();
+                ctx.moveTo(-width / 2, y + width);
+                ctx.lineTo(width / 2, y);
+                ctx.stroke();
+              }
+              ctx.fillStyle = '#ff5c55';
+              ctx.fillRect(-width / 2, height - 4, width, 4);
+              ctx.translate(0, height / 2);
+              ctx.rotate(-Math.PI / 2);
+              ctx.font = detailed ? 'bold 13px sans-serif' : 'bold 9px sans-serif';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillStyle = '#fff5dc';
+              ctx.fillText('АРЕНДА', 0, 0, height - 12);
+              ctx.restore();
+            }
+            // Напис проїзду
+            ctx.fillStyle = leased ? '#ff9285' : '#60a5fa';
+            ctx.font = detailed ? 'bold 11px sans-serif' : 'bold 9px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(aisle, mapX(ax), padY - 3);
+
+            const rowH = (spec.zone === 'AF' ? CONFIG.cellW : gmCellW) * scaleZ;
+            const cellWpx = Math.max(2, CONFIG.cellD * scaleX);
+
+            for (let seq = 1; seq <= spec.maxSeq; seq++) {
+              for (const side of ['1', '2']) {
+                let pickColor = '#1e293b';
+                let priority = 0;
+                for (let lvl = 1; lvl <= CONFIG.levels; lvl++) {
+                  const idx = addrToIndex.get(`${aisle}${side}-${seq}-${lvl}`);
+                  if (idx === undefined) continue;
+                  const m = cellMeta[idx];
+                  if (!m?.visible) continue;
+                  let p = 1;
+                  if (m.status === 'free_blocked') p = 2;
+                  else if (m.status === 'busy' || m.status === 'picking' || m.status === 'consignment' || m.status === 'illiquid') p = 3;
+                  else if (m.status === 'busy_blocked') p = 4;
+                  else if (m.status === 'target' || m.status === 'target_blocked') p = 5;
+                  if (p > priority) {
+                    priority = p;
+                    pickColor = (STATUS_STYLES[m.status] || STATUS_STYLES.free).hex;
+                  }
+                }
+                if (!priority) continue;
+                const pos = getCellWorldPos(aisle, side, seq, 4);
+                const px = mapX(pos.x) - cellWpx / 2;
+                const py = mapZ(pos.z) - Math.max(1.2, rowH) / 2;
+                ctx.canvas.cellMarkers.push({px, py, width:cellWpx, height:Math.max(1.2, rowH - .3), aisle, side, seq});
+                ctx.fillStyle = priority <= 1 ? 'rgba(226, 232, 240, 0.22)' : pickColor;
+                ctx.fillRect(px, py, cellWpx, Math.max(1.2, rowH - 0.3));
+              }
+            }
+          }
+
+        }
+
+        // Стрілка показує напрямок об’єктива.
+        ctx.canvas.cameraMarkers = [];
+        const selected = cameraSelect.value;
+        for (const cam of showCameras.checked ? securityCameras : []) {
+          const active = cam.id === selected;
+          const size = active ? 8 : detailed ? 5 : 3;
+          ctx.save();
+          ctx.canvas.cameraMarkers.push({ id: cam.id, x: mapX(cam.x), y: mapZ(cam.z), size });
+          ctx.translate(mapX(cam.x), mapZ(cam.z));
+          ctx.rotate(Math.atan2(cam.dz, cam.dx));
+          ctx.beginPath();
+          ctx.moveTo(size * 1.6, 0);
+          ctx.lineTo(-size, -size);
+          ctx.lineTo(-size * 0.55, 0);
+          ctx.lineTo(-size, size);
+          ctx.closePath();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#111827';
+          ctx.stroke();
+          ctx.fillStyle = active ? '#ffffff' : cam.exterior ? '#f472b6' : '#fbbf24';
+          ctx.fill();
+          ctx.restore();
+        }
+        const focus = showCameras.checked && securityCameras.find(c => c.id === selected);
+        if (focus) {
+          ctx.save();
+          const px = Math.max(24, Math.min(w - 24, mapX(focus.x)));
+          const py = mapZ(focus.z) + (focus.z < 0 ? 19 : -19);
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(px - 22, py - 8, 44, 16);
+          ctx.fillStyle = '#111827';
+          ctx.font = 'bold 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(focus.id, px, py);
+          ctx.restore();
+        }
+
+        readyLayer.draw(ctx,mapX,mapZ);
+        staff.draw(ctx, mapX, mapZ, detailed);
+
+        // Позиція камери
+        if (camera) {
+          const cx = mapX(camera.position.x);
+          const cz = mapZ(camera.position.z);
+          ctx.save();
+          ctx.translate(cx, cz);
+          ctx.rotate(-yaw);
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(0, -6);
+          ctx.lineTo(4, 4);
+          ctx.lineTo(-4, 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      function drawMinimap() {
+        if (!minimapCtx || !minimapCanvas || minimapCollapsed) return;
+        drawPlanOnCanvas(minimapCtx, minimapCanvas.width, minimapCanvas.height, false);
+      }
+
+      function markerAt(event) {
+        const canvas = event.currentTarget;
+        const rect = canvas.getBoundingClientRect();
+        const x = (event.clientX - rect.left) * canvas.width / rect.width;
+        const y = (event.clientY - rect.top) * canvas.height / rect.height;
+        let closest, distance = Infinity;
+        for (const marker of canvas.cameraMarkers || []) {
+          const d = Math.hypot(marker.x - x, marker.y - y);
+          if (d <= marker.size * 1.7 && d < distance) {
+            closest = marker;
+            distance = d;
+          }
+        }
+        return closest?.id || null;
+      }
+
+      function enableMapPreview(canvas) {
+        canvas.addEventListener('mousemove', e => {
+          const pallet = readyLayer.marker(e) || receiving.marker(e);
+          hoverCamera(pallet ? null : markerAt(e),e.clientX,e.clientY);
+          hoverPallet(pallet || null);
+        });
+        canvas.addEventListener('mouseleave', () => hoverPallet(null));
+        canvas.addEventListener('mouseleave', closePreview);
+      }
+
+      function clickMapMarker(event) {
+        const pallet = readyLayer.marker(event) || receiving.marker(event);
+        if (pallet) {
+          openPallet(pallet, event.clientX, event.clientY);
+          return true;
+        }
+        const id = markerAt(event);
+        if (id) {
+          openStream(id);
+          return true;
+        }
+        const canvas = event.currentTarget;
+        const rect = canvas.getBoundingClientRect();
+        const x = (event.clientX - rect.left) * canvas.width / rect.width;
+        const y = (event.clientY - rect.top) * canvas.height / rect.height;
+        const marker = canvas.cellMarkers?.findLast(m =>
+          x >= m.px && x < m.px + m.width && y >= m.py && y < m.py + m.height);
+        if (!marker) return false;
+        const cells = [];
+        for (let level = 1; level <= CONFIG.levels; level++) {
+          const cell = cellMeta[addrToIndex.get(marker.aisle + marker.side + '-' + marker.seq + '-' + level)];
+          if (cell?.visible) cells.push(cell);
+        }
+        if (!cells.length) return false;
+        openCells(cells, event.clientX, event.clientY);
+        return true;
+      }
+
+      if (minimapCanvas) {
+        enableMapPreview(minimapCanvas);
+        minimapCanvas.addEventListener('click', (e) => {
+          if (clickMapMarker(e)) return;
+          const rect = minimapCanvas.getBoundingClientRect();
+          const scale = minimapCanvas.planScale;
+          if (!scale) return;
+          let wx = ((e.clientX-rect.left)/rect.width-.5)*minimapCanvas.width/scale;
+          const wz = ((e.clientY-rect.top)/rect.height-.5)*minimapCanvas.height/scale;
+          if (Math.abs(wx)>outerMaxX || Math.abs(wz)>outerMaxZ) return;
+          if (hasThree && camera) {
+            if (collidesFn && collidesFn(new THREE.Vector3(wx, CONFIG.eyeHeight, wz))) {
+              let bestX = wx, bestDist = Infinity;
+              for (const a of AISLES) {
+                const ax = getAisleCenterX(a);
+                const d = Math.abs(ax - wx);
+                if (d < bestDist && !collidesFn(new THREE.Vector3(ax, CONFIG.eyeHeight, wz))) {
+                  bestDist = d; bestX = ax;
+                }
+              }
+              if (!Number.isFinite(bestDist)) return;
+              wx = bestX;
+            }
+            camera.position.set(wx, CONFIG.eyeHeight, wz);
+            drawMinimap();
+            showToast('Переміщено за міні-картою');
+          }
+        });
+      }
+
+      document.getElementById('btnToggleMinimap')?.addEventListener('click', (e) => {
+        minimapCollapsed = !minimapCollapsed;
+        minimapCanvas.style.display = minimapCollapsed ? 'none' : 'block';
+        e.target.textContent = minimapCollapsed ? 'Показати' : 'Згорнути';
+        if (!minimapCollapsed) drawMinimap();
+      });
+
+      function createTextSignMesh(text, bgHex = '#38bdf8', fgHex = '#0f172a', wWorld = 2.1, hWorld = 2.1) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = bgHex;
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+        ctx.lineWidth = 10;
+        ctx.strokeRect(5, 5, 246, 246);
+        ctx.fillStyle = fgHex;
+        ctx.font = 'bold 148px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, 128, 134);
+        const tex = new THREE.CanvasTexture(canvas);
+        const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide });
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(wWorld, hWorld), mat);
+        // На звороті показуємо ту саму літеру з окремою орієнтацією.
+        const reverse = new THREE.Mesh(sign.geometry, mat);
+        reverse.rotation.y = Math.PI;
+        sign.add(reverse);
+        return sign;
+      }
+
+      function createBannerMesh(text, bgHex = '#1e293b', fgHex = '#f8fafc', wWorld = 4.2, hWorld = 1.2) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 144;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = bgHex;
+        ctx.fillRect(0, 0, 512, 144);
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(3, 3, 506, 138);
+        ctx.fillStyle = fgHex;
+        ctx.font = 'bold 74px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, 256, 76, 480);
+        const tex = new THREE.CanvasTexture(canvas);
+        const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide });
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(wWorld, hWorld), mat);
+        // На звороті показуємо ту саму літеру з окремою орієнтацією.
+        const reverse = new THREE.Mesh(sign.geometry, mat);
+        reverse.rotation.y = Math.PI;
+        sign.add(reverse);
+        return sign;
+      }
+
+      if (hasThree) {
+        const container = document.getElementById('canvas-container');
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0e1318);
+        scene.fog = new THREE.Fog(0x0e1318, 35, 125);
+
+        camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 220);
+        camera.rotation.order = 'YXZ';
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        resizeScene();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        scene.add(camera);
+        container.appendChild(renderer.domElement);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.78));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+        dirLight.position.set(30, 50, 35);
+        scene.add(dirLight);
+
+        const wallH = CONFIG.levels * CONFIG.cellH + 1.8;
+        const rackH = CONFIG.levels * CONFIG.cellH;
+        const tunnelFloorH = CONFIG.tunnelOpenLevels * CONFIG.cellH;
+
+        cameraLayer = new THREE.Group();
+        if (showCameras.checked) scene.add(cameraLayer);
+        const housing = new THREE.BoxGeometry(0.36, 0.29, 0.55);
+        const lens = new THREE.CylinderGeometry(0.11, 0.11, 0.12, 16);
+        const amber = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+        const outsidePaint = new THREE.MeshBasicMaterial({ color: 0xf472b6 });
+        const graphite = new THREE.MeshBasicMaterial({ color: 0x111827 });
+        const support = new THREE.BoxGeometry(0.04, 1, 0.04);
+        for (const { id, x, y, z, dx, dz, exterior } of securityCameras) {
+          const unit = new THREE.Group();
+          unit.name = id;
+          unit.userData.cameraId = id;
+          unit.position.set(x, y, z);
+          unit.lookAt(x + dx * 12, 1.5, z + dz * 12);
+          unit.add(new THREE.Mesh(housing, exterior ? outsidePaint : amber));
+          const objective = new THREE.Mesh(lens, graphite);
+          objective.rotation.x = Math.PI / 2;
+          objective.position.z = 0.31;
+          unit.add(objective);
+          cameraLayer.add(unit);
+          const rod = new THREE.Mesh(support, graphite);
+          if (exterior) {
+            const onSide = id === 'VK08' || id === 'VK07';
+            const facadeZ = ['VK09','VK06','VK11'].includes(id) ? annexEndZ : dockOuterZ;
+            const mount = new THREE.Vector3(onSide ? westFaceX : x, y,
+              onSide ? Math.min(z, outerMaxZ) : id === 'VK04' ? outerMaxZ : facadeZ);
+            rod.scale.y = mount.distanceTo(unit.position);
+            rod.position.copy(unit.position).lerp(mount, 0.5);
+            rod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), mount.sub(unit.position).normalize());
+          } else {
+            rod.scale.y = wallH - y;
+            rod.position.set(x, (wallH + y) / 2, z);
+          }
+          cameraLayer.add(rod);
+          const tag = createBannerMesh(id, exterior ? '#f472b6' : '#fbbf24', '#111827', 1.1, 0.34);
+          tag.userData.cameraId = id;
+          rod.userData.cameraId = id;
+          tag.position.set(x, y + 0.52, z);
+          tag.rotation.y = Math.atan2(dx, dz);
+          cameraLayer.add(tag);
+        }
+
+        // Основна підлога складу
+        const floor = new THREE.Mesh(
+          new THREE.PlaneGeometry(totalWidthX + 18, totalLengthZ + 18),
+          new THREE.MeshStandardMaterial({ color: 0x161e28, roughness: 0.88 })
+        );
+        floor.rotation.x = -Math.PI / 2;
+        scene.add(floor);
+
+        // Зал рампи (під G-M, від gmFrontZ до dockWallZ)
+        const rampHallW = wingDividerX - outerMinX;
+        const rampHallD = dockWallZ - gmFrontZ;
+        const rampFloor = new THREE.Mesh(
+          new THREE.PlaneGeometry(rampHallW, rampHallD),
+          new THREE.MeshStandardMaterial({ color: 0x222c38, roughness: 0.92 })
+        );
+        rampFloor.rotation.x = -Math.PI / 2;
+        rampFloor.position.set((outerMinX + wingDividerX) / 2, 0.01, (gmFrontZ + dockWallZ) / 2);
+        scene.add(rampFloor);
+
+        // Поперечний проїзд-тунель (ряди 22-24 у крилі A-F)
+        const afRightX = outerMaxX;
+        const crossFloor = new THREE.Mesh(
+          new THREE.PlaneGeometry(afRightX - wingDividerX, crossSouthZ - crossNorthZ),
+          new THREE.MeshStandardMaterial({ color: 0x283545, roughness: 0.85 })
+        );
+        crossFloor.rotation.x = -Math.PI / 2;
+        crossFloor.position.set((wingDividerX + afRightX) / 2, 0.015, (crossNorthZ + crossSouthZ) / 2);
+        scene.add(crossFloor);
+
+        for (const x of scaleCenters) {
+          const scalesPad = new THREE.Mesh(
+            new THREE.BoxGeometry(2.58, 0.08, 2.4),
+            new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.6 })
+          );
+          scalesPad.position.set(x, 0.04, scalesZ);
+          scene.add(scalesPad);
+          const scalesSign = createBannerMesh('ВАГИ', '#0f172a', '#facc15', 2.38, .85);
+          scalesSign.rotation.x = -Math.PI / 2;
+          scalesSign.position.set(x, 0.09, scalesZ);
+          scene.add(scalesSign);
+        }
+
+        // Зовнішні стіни + перегородка між крилами G–M та A–F (з проходом на 22–24!)
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x283240, roughness: 0.9 });
+        function addWall(x1, z1, x2, z2, h = wallH, parent = scene, bounds = obstacles) {
+          const w = Math.abs(x2 - x1);
+          const d = Math.abs(z2 - z1);
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+          mesh.position.set((x1 + x2) / 2, h / 2, (z1 + z2) / 2);
+          parent.add(mesh);
+          bounds.push(new THREE.Box3(
+            new THREE.Vector3(Math.min(x1, x2), 0, Math.min(z1, z2)),
+            new THREE.Vector3(Math.max(x1, x2), h, Math.max(z1, z2))
+          ));
+        }
+
+        addWall(outerMinX, outerMinZ, outerMaxX, outerMinZ + 0.5); // Задня стіна
+        // Простінки між воротами. Самі прорізи закриваються за станом рамп.
+        let wallStart = outerMinX;
+        for (const { x, width } of [...docks].reverse()) {
+          addWall(wallStart, dockWallZ, x - width / 2, dockOuterZ);
+          wallStart = x + width / 2;
+        }
+        addWall(wallStart, dockWallZ, wingDividerX, dockOuterZ);
+        ramps.build(THREE, scene, wallH, obstacles, leasedGroup, leasedObstacles);
+        for (const dock of docks) {
+          if (!dock.leased) continue;
+          addWall(dock.x - dock.width / 2, dockWallZ, dock.x + dock.width / 2, dockOuterZ,
+            wallH, closedGate, closedObstacles);
+          addLeaseBarrier(dock.x, dockOuterZ + 11.6);
+          for (const side of [-1, 1]) {
+            const banner = createBannerMesh('АРЕНДА', '#b72529', '#fff4cb', 4.1, 1.05);
+            banner.position.set(dock.x, 7.86, side > 0 ? dockOuterZ + 0.06 : dockWallZ - 0.06);
+            banner.rotation.y = side > 0 ? 0 : Math.PI;
+            leasedGroup.add(banner);
+          }
+          for (const distance of [3, 8, 13]) {
+            const text = createBannerMesh('АРЕНДА', '#702a27', '#fff4cb', 3.5, 1.1);
+            text.position.set(dock.x, 0.025, dockOuterZ + distance);
+            text.rotation.x = -Math.PI / 2;
+            leasedGroup.add(text);
+          }
+        }
+        addWall(westFaceX, outerMaxZ - 0.5, outerMaxX, outerMaxZ); // Фасад F–A
+        addWall(outerMinX, outerMinZ, outerMinX + 0.4, dockOuterZ); // Ліва стіна (біля M)
+        addWall(outerMaxX - 0.4, outerMinZ, outerMaxX, outerMaxZ); // Права стіна (біля A)
+
+        // Перегородка між F та G (залишає вільний проїзд crossNorthZ..crossSouthZ!)
+        addWall(westFaceX, outerMinZ, wingDividerX + 0.15, crossNorthZ);
+        addWall(westFaceX, crossSouthZ, wingDividerX + 0.15, outerMaxZ);
+
+        for (const [x1,z1,x2,z2] of annexes) addWall(x1,z1,x2,z2,annexHeight);
+
+
+        // Підрахунок точної кількості існуючих комірок
+        const coordsList = [];
+        for (const aisleCode of AISLES) {
+          const spec = AISLE_SPECS[aisleCode];
+          for (const side of ['1', '2']) {
+            for (let seq = 1; seq <= spec.maxSeq; seq++) {
+              for (let level = 1; level <= CONFIG.levels; level++) {
+                if (isCellAvailable(aisleCode, seq, level)) {
+                  coordsList.push({ aisleCode, side, seq, level });
+                }
+              }
+            }
+          }
+        }
+
+        // Підписи на гранях, повернутих до проходу. Повторно використовуємо текстури.
+        const labelGeometry = new THREE.PlaneGeometry(CONFIG.cellW * 0.81, 0.32);
+        const activeLabels = new Map();
+        const spareLabels = [];
+
+        function createProductLabel() {
+          const canvas = document.createElement('canvas');
+          canvas.width = 384;
+          canvas.height = 320;
+          const texture = new THREE.CanvasTexture(canvas);
+          texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+          const label = new THREE.Mesh(labelGeometry, new THREE.MeshBasicMaterial({
+            map: texture, transparent: true, depthWrite: false
+          }));
+          label.renderOrder = 3;
+          label.raycast = () => {};
+          scene.add(label);
+          return label;
+        }
+
+        function productLines(ctx, text) {
+          const fits = value => ctx.measureText(value).width <= 354;
+          const name = text.trim().replace(/\s+/g, ' ');
+          if (fits(name)) return [name];
+
+          let first = '';
+          for (const char of name) {
+            if (!fits(first + char)) break;
+            first += char;
+          }
+          const space = first.lastIndexOf(' ');
+          if (space > 0 && name[first.length] !== ' ') first = first.slice(0, space);
+          const rest = name.slice(first.length).trimStart();
+          if (fits(rest)) return [first.trimEnd(), rest];
+
+          let second = '';
+          for (const char of rest) {
+            if (!fits(second + char + '...')) break;
+            second += char;
+          }
+          return [first.trimEnd(), second.trimEnd() + '...'];
+        }
+
+        function paintProductLabel(label, text, photo, qty, barcode) {
+          const texture = label.material.map;
+          const ctx = texture.image.getContext('2d');
+          ctx.fillStyle = '#071e2d';
+          ctx.fillRect(0, 0, 384, 320);
+          if (photo) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(6, 6, 232, 218);
+            const height = barcode ? 176 : 210;
+            const scale = Math.min(224 / photo.naturalWidth, height / photo.naturalHeight);
+            const w = photo.naturalWidth * scale, h = photo.naturalHeight * scale;
+            ctx.save();
+            if (qty === 0) ctx.filter = 'grayscale(100%)';
+            ctx.drawImage(photo, 122 - w / 2, 10 + (height - h) / 2, w, h);
+            ctx.restore();
+            if (qty === 0) {
+              ctx.fillStyle = 'rgba(128, 128, 128, 0.45)';
+              ctx.fillRect(6, 6, 232, 218);
+            }
+          }
+          if (barcode) {
+            ctx.fillStyle = '#172638';
+            ctx.fillRect(6, 190, 232, 34);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 25px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(barcode, 122, 207, 222);
+          }
+          ctx.strokeStyle = label.userData.blocked ? '#ff4444' : '#2dd4bf';
+          ctx.lineWidth = 6;
+          ctx.strokeRect(3, 3, 378, 314);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#a6c4d4';
+          ctx.font = 'bold 23px sans-serif';
+          const qr = barcodeQr(barcode);
+          ctx.fillText('Кількість', 308, qr ? 23 : 78, 128);
+          if (qr) ctx.drawImage(qr,308-qr.width/2,224-qr.height);
+          ctx.fillStyle = '#5eead4';
+          ctx.font = qr ? 'bold 44px sans-serif' : 'bold 52px sans-serif';
+          ctx.fillText(String(qty), 308, qr ? 62 : 136, 128);
+          ctx.fillStyle = '#ecfeff';
+          ctx.font = 'bold 34px sans-serif';
+          const lines = productLines(ctx, text);
+          lines.forEach((line, i) => ctx.fillText(line, 192, lines.length === 1 ? 270 : 249 + i * 40));
+          label.scale.y = 320 / 132;
+          label.name = text;
+          label.userData.photo = photo;
+          label.userData.qty = qty;
+          label.userData.barcode = barcode;
+          texture.needsUpdate = true;
+        }
+
+        receiving.build(THREE,scene,camera,createBannerMesh,createProductLabel,paintProductLabel);
+        // Детальні таблички тільки поруч із камерою, включно з порожніми місцями.
+        const addressPlates = new Map(), freePlates = [];
+        const plateShape = new THREE.PlaneGeometry(.89,.154);
+        function newAddressPlate() {
+          const surface = document.createElement('canvas');
+          surface.width = 800;
+          surface.height = 138;
+          const map = new THREE.CanvasTexture(surface);
+          map.anisotropy = Math.min(8,renderer.capabilities.getMaxAnisotropy());
+          const plate = new THREE.Mesh(plateShape,new THREE.MeshBasicMaterial({map}));
+          plate.raycast = () => {};
+          scene.add(plate);
+          return plate;
+        }
+        const view = new THREE.Frustum(), viewMatrix = new THREE.Matrix4();
+        const labelSphere = new THREE.Sphere(new THREE.Vector3(),.56);
+        function inView(m) {
+          labelSphere.center.copy(m.pos);
+          labelSphere.center.x += (m.side==='1'?1:-1)*CONFIG.cellD/2;
+          return view.intersectsSphere(labelSphere);
+        }
+        function updateAddressPlates(aisle,eye,deadline) {
+          const near = m => m.aisle === aisle && m.visible && m.addressBarcode &&
+            Math.abs(m.pos.z-eye.z)<3 && Math.abs(m.pos.y-eye.y)<2.5 && inView(m);
+          for (const [m,plate] of addressPlates) {
+            if (near(m) && plate.userData.barcode === m.addressBarcode) continue;
+            plate.visible = false;
+            freePlates.push(plate);
+            addressPlates.delete(m);
+          }
+          if (!aisle) return;
+          const batch = plateBatches.find(b => b.cells[0]?.aisle === aisle);
+          const pending = batch.cells.filter(m=>!addressPlates.has(m) && near(m));
+          pending.sort((a,b)=>a.pos.distanceToSquared(eye)-b.pos.distanceToSquared(eye));
+          for (const m of pending) {
+            if (performance.now() >= deadline && m!==inspectedMeta) continue;
+            const qr = barcodeQr(m.addressBarcode);
+            if (!qr) continue;
+            const plate = freePlates.pop() || newAddressPlate();
+            const sign = m.side === '1' ? 1 : -1;
+            plate.position.set(m.pos.x+sign*(CONFIG.cellD/2+.008),m.pos.y-CONFIG.cellH/2+.082,m.pos.z);
+            plate.rotation.y = sign*Math.PI/2;
+            const ctx = plate.material.map.image.getContext('2d');
+            ctx.fillStyle='#0c1c2e';
+            ctx.fillRect(0,0,800,138);
+            ctx.fillStyle=sideColors[m.side];
+            ctx.fillRect(7,7,110,124);
+            ctx.textAlign='center';
+            ctx.textBaseline='middle';
+            ctx.font='bold 88px sans-serif';
+            ctx.fillStyle='#0c1c2e';
+            ctx.fillText(m.side,62,72);
+            ctx.fillStyle='#f8fafc';
+            ctx.fillText(m.code,388,72,508);
+            ctx.drawImage(qr,730-qr.width/2,69-qr.height/2);
+            plate.material.map.needsUpdate=true;
+            plate.userData.barcode=m.addressBarcode;
+            plate.visible=true;
+            addressPlates.set(m,plate);
+          }
+        }
+
+        function updateProductLabels() {
+          receiving.tick();
+          const eye = camera.position;
+          const aisle = AISLES.find(a => Math.abs(eye.x - getAisleCenterX(a)) <= CONFIG.aisleW / 2 + 0.1);
+          camera.updateMatrixWorld();
+          view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+          const started = performance.now();
+          updateAddressPlates(aisle,eye,started+2);
+          const nearby = new Map();
+          for (const m of stockedByAisle.get(aisle) || []) {
+            if (!m.visible) continue;
+            const distance = Math.hypot(eye.x - m.pos.x, eye.z - m.pos.z);
+            if (distance < 5 && Math.abs(eye.y - m.pos.y) < 8 && inView(m)) nearby.set(m, distance);
+          }
+          packingLayer.update(nearby);
+          for (const [m, label] of activeLabels) {
+            if (nearby.has(m)) continue;
+            label.visible = false;
+            spareLabels.push(label);
+            activeLabels.delete(m);
+          }
+          const ordered = [...nearby].sort(([a],[b])=>a.pos.distanceToSquared(eye)-b.pos.distanceToSquared(eye));
+          for (const [m, distance] of ordered) {
+            let label = activeLabels.get(m);
+            if (!label) {
+              if (m!==inspectedMeta && performance.now() >= started+5) continue;
+              label = spareLabels.pop() || createProductLabel();
+              const sign = m.side === '1' ? 1 : -1;
+              label.rotation.y = sign * Math.PI / 2;
+              label.position.set(m.pos.x + sign * CONFIG.cellD * 0.5, m.pos.y, m.pos.z);
+              label.visible = true;
+              activeLabels.set(m, label);
+            }
+            const image = productPhoto(m.barcode).image;
+            const photo = image?.naturalWidth ? image : null;
+            const text = m.sku || m.barcode || m.code;
+            const blocked = STATUS_STYLES[m.status].blocked;
+            const qty = m.qty ?? 0;
+            if (label.name !== text || label.userData.qty !== qty || label.userData.barcode !== m.barcode ||
+                label.userData.photo !== photo || label.userData.blocked !== blocked) {
+              if (performance.now() >= started+5 && m!==inspectedMeta && label.userData.barcode !== m.barcode) {
+                label.visible = false;
+                continue;
+              }
+              label.visible = true;
+              label.userData.blocked = blocked;
+              paintProductLabel(label, text, photo, qty, m.barcode);
+            }
+            const detailed = packingLayer.has(m);
+            label.scale.setScalar(detailed ? .43 : 1);
+            label.scale.y *= 320 / 132;
+            label.position.z = m.pos.z + (detailed ? (m.side === '1' ? -.275 : .275) : 0);
+            label.visible = true;
+            label.material.opacity = Math.min(1, (5 - distance) / 1.25);
+          }
+        }
+
+        const totalCells = coordsList.length;
+        const cellGeo = new THREE.BoxGeometry(CONFIG.cellD * 0.97, CONFIG.cellH * 0.82, CONFIG.cellW * 0.96);
+        const cellMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.5,
+          transparent: true,
+          opacity: 0.22,
+          depthWrite: false
+        });
+        cellsMesh = new THREE.InstancedMesh(cellGeo, cellMat, totalCells);
+        cellsMesh.renderOrder = 2;
+        scene.add(cellsMesh);
+
+        const cargoGeo = new THREE.BoxGeometry(CONFIG.cellD * 0.7, CONFIG.cellH * 0.62, CONFIG.cellW * 0.7);
+        const cargoMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 });
+        cargoMesh = new THREE.InstancedMesh(cargoGeo, cargoMat, totalCells);
+        scene.add(cargoMesh);
+        packingLayer = createPackingLayer(THREE,scene,cargoMesh);
+
+        const blockMarkerGeo = new THREE.BoxGeometry(0.08, CONFIG.cellH * 0.45, CONFIG.cellW * 0.45);
+        const blockMarkerMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+        blockMesh = new THREE.InstancedMesh(blockMarkerGeo, blockMarkerMat, totalCells);
+        scene.add(blockMesh);
+
+        cellMeta = new Array(totalCells);
+        dummy = new THREE.Object3D();
+        colorTmp = new THREE.Color();
+
+        coordsList.forEach((c, idx) => {
+          const pos = getCellWorldPos(c.aisleCode, c.side, c.seq, c.level);
+          const code = `${c.aisleCode}${c.side}-${c.seq}-${c.level}`;
+          cellMeta[idx] = {
+            index: idx,
+            code,
+            aisle: c.aisleCode,
+            side: c.side,
+            seq: c.seq,
+            level: c.level,
+            pos,
+            status: 'free',
+            sku: '',
+            qty: 0
+          };
+          addrToIndex.set(code.toUpperCase(), idx);
+          if (!rackRows.has(pos.x)) {
+            const pitch = AISLE_SPECS[c.aisleCode].zone === 'AF' ? CONFIG.cellW : gmCellW;
+            rackRows.set(pos.x, { halfWidth: pitch / 2, cells: [] });
+          }
+          rackRows.get(pos.x).cells.push(cellMeta[idx]);
+        });
+
+        // Ряди й комірки нерухомі та вирівняні за осями. Спочатку відсікаємо
+        // цілі ряди, потім шукаємо найближчу видиму грань у межах променя.
+        for (const row of rackRows.values()) {
+          row.bounds = new THREE.Box3();
+          const size = new THREE.Vector3(CONFIG.cellD*.97,CONFIG.cellH*.82,row.halfWidth*1.92);
+          for (const m of row.cells) {
+            m.bounds = new THREE.Box3().setFromCenterAndSize(m.pos,size);
+            row.bounds.union(m.bounds);
+          }
+        }
+        const pointOnCell = new THREE.Vector3();
+        cellsMesh.raycast = function({ray,near,far},hits) {
+          let closest = far, cell;
+          for (const row of rackRows.values()) {
+            if (!ray.intersectsBox(row.bounds)) continue;
+            for (const m of row.cells) {
+              if (!m.visible || !ray.intersectBox(m.bounds,pointOnCell) || m.bounds.containsPoint(ray.origin)) continue;
+              const distance = pointOnCell.distanceTo(ray.origin);
+              if (distance >= near && distance < closest) { closest=distance; cell=m; }
+            }
+          }
+          if (cell) hits.push({object:this, instanceId:cell.instanceId, distance:closest,
+            point:ray.at(closest,new THREE.Vector3())});
+        };
+
+        // Дві спільні текстури підлоги з різним кроком комірок у крилах складу.
+        const sideColors = { '1': '#67d9ff', '2': '#ffb45a' };
+        const floorMaterials = new Map();
+        function addAisleMarkings(aisleCode, aisleX, spec) {
+          const leased = leasedAisles.has(aisleCode);
+          const key = leased ? 'leased' : spec.zone;
+          if (!floorMaterials.has(key)) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            const pitch = 72;
+            canvas.height = pitch * spec.maxSeq;
+            const ctx = canvas.getContext('2d');
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            if (leased) {
+              ctx.fillStyle = 'rgba(148,46,37,0.32)';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.fillStyle = '#ffcc59';
+              ctx.fillRect(70, 0, 3, canvas.height);
+              ctx.fillRect(183, 0, 3, canvas.height);
+              for (const seq of [2.5, 9, 15, 21, 27]) {
+                ctx.save();
+                ctx.translate(128, canvas.height - seq * pitch);
+                ctx.rotate(-Math.PI / 2);
+                ctx.fillStyle = '#702a27';
+                ctx.fillRect(-122, -47, 244, 94);
+                ctx.strokeStyle = '#ffcc59';
+                ctx.lineWidth = 4;
+                ctx.strokeRect(-122, -47, 244, 94);
+                ctx.fillStyle = '#fff4cb';
+                ctx.font = 'bold 54px sans-serif';
+                ctx.fillText('АРЕНДА', 0, 3, 222);
+                ctx.restore();
+              }
+            }
+            for (let seq = 1; seq <= spec.maxSeq; seq++) {
+              const y = canvas.height - (seq - 0.5) * pitch;
+              const tunnel = !isCellAvailable(aisleCode, seq, 1);
+              for (const side of ['1', '2']) {
+                const left = side === '1';
+                const x = left ? 36 : 220;
+                ctx.fillStyle = sideColors[side];
+                ctx.fillRect(left ? 5 : 248, y - 36, 3, tunnel ? 42 : 72);
+                ctx.fillRect(x - 30, y - 36, 60, 2);
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(left ? -Math.PI / 2 : Math.PI / 2);
+                ctx.font = 'bold 32px sans-serif';
+                ctx.fillText(String(seq).padStart(2, '0'), 0, tunnel ? -6 : 1);
+                if (tunnel) {
+                  ctx.font = 'bold 13px sans-serif';
+                  ctx.fillText('↑ ' + (CONFIG.tunnelOpenLevels + 1) + '–' + CONFIG.levels, 0, 18);
+                }
+                ctx.restore();
+              }
+            }
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+            floorMaterials.set(key, new THREE.MeshBasicMaterial({
+              map: texture, transparent: true, depthWrite: false
+            }));
+          }
+          const length = spec.maxSeq * (spec.zone === 'AF' ? CONFIG.cellW : gmCellW);
+          const markings = new THREE.Mesh(new THREE.PlaneGeometry(CONFIG.aisleW, length),
+            floorMaterials.get(key));
+          markings.rotation.x = -Math.PI / 2;
+          markings.position.set(aisleX, 0.035, backWallZ + length / 2);
+          markings.raycast = () => {};
+          (leased ? leasedGroup : scene).add(markings);
+          if (leased) addLeaseBarrier(aisleX);
+        }
+
+        // Візуальне огородження без зміни фізичних перешкод та статусів комірок.
+        function addLeaseBarrier(x, z = crossNorthZ - 0.15) {
+          const barrier = new THREE.Group();
+          barrier.position.set(x, 0, z);
+          const dark = new THREE.MeshStandardMaterial({color: 0x202935});
+          const amber = new THREE.MeshBasicMaterial({color: 0xffc13b});
+          for (const side of [-1, 1]) {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.13, 1.28, 0.13), dark);
+            post.position.set(side * 1.49, 0.64, 0);
+            barrier.add(post);
+            const cap = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.16), amber);
+            cap.position.set(side * 1.49, 1.25, 0);
+            barrier.add(cap);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = 1024;
+          canvas.height = 96;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#161d26';
+          ctx.fillRect(0, 0, 1024, 96);
+          ctx.fillStyle = '#ffc13b';
+          ctx.transform(1, 0, -0.65, 1, 0, 0);
+          for (let i = 0; i < 1120; i += 100) ctx.fillRect(i, 0, 50, 96);
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(3.08, 0.26, 0.08),
+            new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(canvas)}));
+          rail.position.y = 0.88;
+          barrier.add(rail);
+          const sign = createBannerMesh('АРЕНДА', '#b72529', '#ffffff', 1.34, 0.38);
+          sign.position.set(0, 0.88, 0.05);
+          barrier.add(sign);
+          const stop = new THREE.Mesh(new THREE.CircleGeometry(0.24, 36),
+            new THREE.MeshBasicMaterial({color: 0xe23837, side: THREE.DoubleSide}));
+          stop.position.set(0, 1.29, 0);
+          barrier.add(stop);
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.085, 0.02),
+            new THREE.MeshBasicMaterial({color: 0xffffff}));
+          bar.position.set(0, 1.29, 0);
+          barrier.add(bar);
+          barrier.traverse(part => { part.raycast = () => {}; });
+          leasedGroup.add(barrier);
+        }
+
+        // Спільна текстура адрес для кожного проїзду.
+        for (const aisle of AISLES) {
+          const cells = cellMeta.filter(m => m.aisle === aisle);
+          const columns = 16, rows = Math.ceil(cells.length / columns);
+          const canvas = document.createElement('canvas');
+          canvas.width = columns * 128;
+          canvas.height = rows * 28;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#0c1c2e';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = 'bold 19px sans-serif';
+          const vertices = [], uvs = [], indices = [];
+          cells.forEach(({ pos, side, code }, i) => {
+            const left = (i % columns) * 128, top = Math.floor(i / columns) * 28;
+            ctx.fillStyle = sideColors[side];
+            ctx.fillRect(left + 2, top + 2, 24, 24);
+            ctx.fillRect(left + 26, top + 24, 100, 2);
+            ctx.fillStyle = '#0c1c2e';
+            ctx.fillText(side, left + 14, top + 15);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillText(code, left + 76, top + 14, 94);
+
+            // Горизонталь тексту спрямована протилежно на двох сторонах проходу.
+            const sign = side === '1' ? 1 : -1;
+            const x = pos.x + sign * CONFIG.cellD / 2;
+            const y = pos.y - CONFIG.cellH / 2 + 0.005;
+            const z0 = pos.z + sign * 0.38, z1 = pos.z - sign * 0.38;
+            vertices.push(x,y,z0, x,y,z1, x,y+0.15,z1, x,y+0.15,z0);
+            const u0 = (left + 1) / canvas.width, u1 = (left + 127) / canvas.width;
+            const v0 = 1 - (top + 27) / canvas.height, v1 = 1 - (top + 1) / canvas.height;
+            uvs.push(u0,v0, u1,v0, u1,v1, u0,v1);
+            const k = 4 * i;
+            indices.push(k,k+1,k+2, k,k+2,k+3);
+          });
+          const geometry = new THREE.BufferGeometry();
+          geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+          geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+          geometry.setIndex(indices);
+          plateBatches.push({ cells, geometry, indices });
+          const texture = new THREE.CanvasTexture(canvas);
+          texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+          const plates = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: texture }));
+          plates.raycast = () => {};
+          scene.add(plates);
+        }
+
+        // Таблички та розмітка проїздів
+        const centralAisleZ = (crossNorthZ + crossSouthZ) / 2;
+        const longAisleMidZ = (backWallZ + frontBoundZ) / 2;
+        for (const aisleCode of AISLES) {
+          const spec = AISLE_SPECS[aisleCode];
+          const parent = leasedAisles.has(aisleCode) ? leasedGroup : scene;
+          const aisleX = getAisleCenterX(aisleCode);
+
+          // Таблички проїздів як на реальній схемі
+          const signEntryZ = spec.zone === 'AF' ? frontBoundZ + 0.35 : gmFrontZ + 0.6;
+          const sign1 = createTextSignMesh(aisleCode, leasedAisles.has(aisleCode) ? '#ffbd51' : '#38bdf8', '#0f172a', 2.0, 2.0);
+          sign1.name = 'aisle-entry-' + aisleCode;
+          sign1.position.set(aisleX, rackH + 0.6, signEntryZ);
+          parent.add(sign1);
+          const endSign = sign1.clone();
+          endSign.name = 'aisle-end-' + aisleCode;
+          endSign.position.set(aisleX, 2.65, outerMinZ + 0.52);
+          parent.add(endSign);
+          addAisleMarkings(aisleCode, aisleX, spec);
+          const sideMarkerZ = spec.zone === 'AF' ? centralAisleZ : signEntryZ;
+          for (const side of ['1', '2']) {
+            const marker = createTextSignMesh(side, sideColors[side], '#0c1c2e', 0.85, 0.85);
+            const offset = CONFIG.aisleW / 2 + CONFIG.cellD / 2;
+            marker.position.set(aisleX + (side === '1' ? -offset : offset), 2.5, sideMarkerZ);
+            parent.add(marker);
+          }
+
+          const signFloor = createTextSignMesh(aisleCode, '#38bdf8', '#0f172a', 1.36, 1.36);
+          signFloor.rotation.x = -Math.PI / 2;
+          signFloor.position.set(aisleX, 0.02, spec.zone === 'AF' ? longAisleMidZ : gmFrontZ - 6);
+          if (leasedAisles.has(aisleCode)) signFloor.position.y = 0.045;
+          parent.add(signFloor);
+
+          if (spec.zone === 'AF') {
+            const signCross = createTextSignMesh(aisleCode, '#38bdf8', '#0f172a', 1.8, 1.8);
+            signCross.name = 'aisle-cross-' + aisleCode;
+            signCross.position.set(aisleX, tunnelFloorH - 0.6, centralAisleZ);
+            parent.add(signCross);
+          }
+
+        }
+
+        function resetCamera() {
+          setCameraLook(scalesX, CONFIG.eyeHeight, dockWallZ - 2, scalesX, CONFIG.eyeHeight, crossNorthZ);
+          drawMinimap();
+        }
+
+        document.getElementById('btnResetStart').addEventListener('click', resetCamera);
+        document.getElementById('btnCamCross')?.addEventListener('click', () => {
+          const cx = wingDividerX - 2;
+          const cz = (crossNorthZ + crossSouthZ) / 2;
+          setCameraLook(cx, CONFIG.eyeHeight, cz, getAisleCenterX('A'), CONFIG.eyeHeight, cz);
+          drawMinimap();
+          showToast('Поперечний проїзд-тунель (ряди 22–24)');
+        });
+        document.getElementById('btnCamRamp')?.addEventListener('click', () => {
+          setCameraLook(scalesX, 2.6, dockWallZ - 2, scalesX, 1.5, crossNorthZ);
+          drawMinimap();
+          showToast('Зона рампи та ваг');
+        });
+        document.getElementById('btnCamTop')?.addEventListener('click', () => {
+          const viewHeight = Math.max(totalLengthZ, totalWidthX / camera.aspect) / (2*Math.tan(camera.fov*Math.PI/360));
+          setCameraLook(0, viewHeight + 12, 0.1, 0, 0, 0);
+          drawMinimap();
+          showToast('Загальний огляд зверху (M ← → A)');
+        });
+
+        function collides(pos) {
+          const r = 0.35;
+          const box = new THREE.Box3(
+            new THREE.Vector3(pos.x - r, pos.y - CONFIG.eyeHeight, pos.z - r),
+            new THREE.Vector3(pos.x + r, pos.y + 0.15, pos.z + r)
+          );
+          const intersects = ob => box.intersectsBox(ob);
+          return obstacles.some(intersects) || (showLeased.checked ? leasedObstacles : closedObstacles).some(intersects) || Boolean(blockingCell(pos));
+        }
+        collidesFn = collides;
+
+        function targetAt(point) {
+          raycaster.setFromCamera(point, camera);
+          if (!readyLayer.hits(raycaster) && !receiving.hits(raycaster) && !staff.hitsCargo(raycaster) &&
+              !(showCameras.checked && raycaster.intersectObject(cameraLayer,true).length)) return {};
+          const hit = raycaster.intersectObjects(scene.children, true)
+            .find(h => h.object.isMesh && h.object.visible && h.object.material.opacity > 0);
+          return {
+            cameraId: showCameras.checked && (hit?.object.userData.cameraId || hit?.object.parent?.userData.cameraId),
+            loader: hit?.object.userData.ready || receiving.owner(hit?.object) || staff.cargoOwner(hit?.object)
+          };
+        }
+
+        renderer.domElement.addEventListener('mouseleave', () => {
+          pointerActive = false;
+          hoverPallet(null);
+          closePreview();
+        });
+        renderer.domElement.addEventListener('contextmenu', event => {
+          event.preventDefault();
+          if (document.pointerLockElement !== renderer.domElement && !document.querySelector('dialog[open]')) {
+            openSceneMenu(event);
+          }
+        });
+        // Pointer lock can suppress contextmenu, but still delivers mouse button events.
+        renderer.domElement.addEventListener('mouseup', event => {
+          if (event.button === 2 && document.pointerLockElement === renderer.domElement) {
+            openSceneMenu(event);
+          }
+        });
+        function openSceneMenu(event) {
+          const rect = renderer.domElement.getBoundingClientRect();
+          const locked = document.pointerLockElement === renderer.domElement;
+          const x = locked ? rect.left + rect.width / 2 : event.clientX;
+          const y = locked ? rect.top + rect.height / 2 : event.clientY;
+          raycaster.setFromCamera(new THREE.Vector2(
+            2 * (x - rect.left) / rect.width - 1, 1 - 2 * (y - rect.top) / rect.height
+          ), camera);
+          const hit = raycaster.intersectObjects(scene.children, true).find(({object}) => {
+            if (!object.isMesh && !object.isSprite) return false;
+            if (object.material.visible === false || object.material.opacity === 0) return false;
+            for (let node = object; node; node = node.parent) if (!node.visible) return false;
+            return true;
+          });
+          if (!hit) return;
+          const index = hit.object.userData.rampIndex;
+          const person = staff.employeeFor(hit.object);
+          if (index == null && !person) return;
+          if (locked) document.exitPointerLock();
+          if (index != null) return openRampCars(index);
+          keys.clear();
+          closePreview();
+          hoverPallet(null);
+          employeeActions(person, x, y);
+        }
+        renderer.domElement.addEventListener('click', (event) => {
+          if (resumeMouseLook) return closePallet();
+          const rect = renderer.domElement.getBoundingClientRect();
+          const locked = document.pointerLockElement === renderer.domElement;
+          const point = locked
+            ? centerNDC
+            : new THREE.Vector2(
+                2 * (event.clientX - rect.left) / rect.width - 1,
+                1 - 2 * (event.clientY - rect.top) / rect.height
+              );
+          const {loader, cameraId: id} = targetAt(point);
+          const x = locked ? rect.left + rect.width / 2 : event.clientX;
+          const y = locked ? rect.top + rect.height / 2 : event.clientY;
+          if (loader) return openPallet(loader, x, y);
+          if (id) return openStream(id);
+          const hit = raycaster.intersectObject(cellsMesh, false)[0];
+          const cell = hit && visibleCells[hit.instanceId];
+          if (cell?.visible) return openCells([cell], x, y);
+          if (document.pointerLockElement !== renderer.domElement) {
+            renderer.domElement.requestPointerLock?.();
+          }
+        });
+
+        document.getElementById('btnEnterLook').addEventListener('click', () => {
+          renderer.domElement.requestPointerLock?.();
+        });
+
+        const pointerNDC = new THREE.Vector2(0, 0);
+        let pointerActive = false;
+        let lastHoverCheck = 0;
+
+        document.addEventListener('mousemove', (e) => {
+          if (document.pointerLockElement === renderer.domElement) {
+            endNetworkOverview();
+            yaw -= e.movementX * 0.0022;
+            pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, pitch - e.movementY * 0.0022));
+            camera.rotation.set(pitch, yaw, 0, 'YXZ');
+            pointerActive = false;
+          } else {
+            pointerNDC.x = (e.clientX / renderer.domElement.clientWidth) * 2 - 1;
+            pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            if (pointerActive && e.target !== renderer.domElement && e.target !== minimapCanvas) closePreview();
+            pointerActive = e.target === renderer.domElement;
+          }
+        });
+
+        window.addEventListener('resize', resizeScene);
+
+        const raycaster = new THREE.Raycaster();
+        const centerNDC = new THREE.Vector2(0, 0);
+        const forward = new THREE.Vector3();
+        const right = new THREE.Vector3();
+        const delta = new THREE.Vector3();
+        let last = performance.now(), frames = 0, fpsAcc = 0, miniAcc = 0;
+
+        resetCamera();
+
+        function animate(now) {
+          requestAnimationFrame(animate);
+          const elapsed = (now - last) / 1000;
+          const dt = Math.min(0.1, elapsed);
+          last = now;
+          staff.tick(now);
+          frames++; fpsAcc += elapsed; miniAcc += dt;
+          if (fpsAcc >= 0.5) {
+            document.getElementById('fpsCounter').textContent = Math.round(frames / fpsAcc);
+            frames = 0; fpsAcc = 0;
+          }
+
+          const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 15 : 8.5;
+          const drive = Number(keys.has('KeyW') || keys.has('ArrowUp'))
+                      - Number(keys.has('KeyS') || keys.has('ArrowDown'));
+          const strafe = Number(keys.has('KeyD') || keys.has('ArrowRight'))
+                       - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
+          const lift = Number(keys.has('KeyE') || keys.has('Space')) - Number(keys.has('KeyQ'));
+
+          if (drive || strafe || lift) {
+            endNetworkOverview();
+            camera.getWorldDirection(forward);
+            right.crossVectors(forward, camera.up).normalize();
+            // Вільний курсор задає промінь руху, у режимі огляду рухаємося за прицілом.
+            if (drive && pointerActive && document.pointerLockElement !== renderer.domElement) {
+              raycaster.setFromCamera(pointerNDC, camera);
+              forward.copy(raycaster.ray.direction);
+            }
+            delta.copy(forward).multiplyScalar(drive).addScaledVector(right, strafe);
+            delta.normalize().multiplyScalar(speed * dt);
+            if (lift) delta.y = lift * 7.5 * dt;
+
+            // Короткі кроки не дають проскочити тонку стіну на високій швидкості.
+            const steps = Math.max(1, Math.ceil(delta.length() / 0.3));
+            delta.multiplyScalar(1 / steps);
+            for (let i = 0; i < steps; i++) {
+              for (const axis of ['x', 'z', 'y']) {
+                if (!delta[axis]) continue;
+                const previous = camera.position[axis];
+                camera.position[axis] += delta[axis];
+                if (axis === 'y') camera.position.y = Math.max(0.6, Math.min(Math.max(60,previous), camera.position.y));
+                if (collides(camera.position)) camera.position[axis] = previous;
+              }
+            }
+          }
+
+          document.getElementById('camCoords').textContent =
+            `X: ${camera.position.x.toFixed(1)}, Y: ${camera.position.y.toFixed(1)}, Z: ${camera.position.z.toFixed(1)}`;
+
+          const zoneEl = document.getElementById('camZone');
+          if (outside(camera.position.x, camera.position.z)) {
+            zoneEl.textContent = 'Зовні складу';
+          } else if (camera.position.x < wingDividerX) {
+            zoneEl.textContent = camera.position.z > crossNorthZ ? 'Рампа / Ваги (G–M)' : 'Стелажі G–M';
+          } else {
+            zoneEl.textContent = (camera.position.z >= crossNorthZ && camera.position.z <= crossSouthZ)
+              ? 'Поперечний проїзд 22–24'
+              : 'Стелажі A–F';
+          }
+
+          if (miniAcc >= 0.12) {
+            miniAcc = 0;
+            drawMinimap();
+          }
+
+          camera.updateMatrixWorld();
+          const ndc = (document.pointerLockElement === renderer.domElement || !pointerActive) ? centerNDC : pointerNDC;
+          if ((pointerActive || document.pointerLockElement === renderer.domElement) && now - lastHoverCheck >= 100) {
+            lastHoverCheck = now;
+            const hit = targetAt(ndc);
+            const x = (ndc.x + 1) * renderer.domElement.clientWidth / 2, y = (1 - ndc.y) * innerHeight / 2;
+            hoverCamera(hit.cameraId || null, x, y);
+            hoverPallet(hit.loader || null);
+          }
+          raycaster.setFromCamera(ndc, camera);
+          const hits = raycaster.intersectObject(cellsMesh, false);
+          if (hits.length > 0 && hits[0].instanceId !== undefined) {
+            const m = visibleCells[hits[0].instanceId];
+            if (m && m !== inspectedMeta) setInspected(m);
+          }
+
+          updateProductLabels();
+          renderer.render(scene, camera);
+        }
+
+        refreshCells();
+        requestAnimationFrame(animate);
+      } else {
+        const container = document.getElementById('canvas-container');
+        fallbackCanvas = document.createElement('canvas');
+        fallbackCanvas.width = window.innerWidth;
+        fallbackCanvas.height = window.innerHeight;
+        container.appendChild(fallbackCanvas);
+        fallbackCtx = fallbackCanvas.getContext('2d');
+        enableMapPreview(fallbackCanvas);
+        fallbackCanvas.addEventListener('click', clickMapMarker);
+
+        let idx = 0;
+        for (const aisleCode of AISLES) {
+          const spec = AISLE_SPECS[aisleCode];
+          for (const side of ['1', '2']) {
+            for (let seq = 1; seq <= spec.maxSeq; seq++) {
+              for (let level = 1; level <= CONFIG.levels; level++) {
+                if (!isCellAvailable(aisleCode, seq, level)) continue;
+                const code = `${aisleCode}${side}-${seq}-${level}`;
+                cellMeta.push({
+                  index: idx,
+                  code,
+                  aisle: aisleCode,
+                  side,
+                  seq,
+                  level,
+                  pos: getCellWorldPos(aisleCode, side, seq, level),
+                  status: 'free',
+                  sku: '',
+                  qty: 0
+                });
+                addrToIndex.set(code.toUpperCase(), idx);
+                idx++;
+              }
+            }
+          }
+        }
+
+        window.addEventListener('resize', () => {
+          fallbackCanvas.width = window.innerWidth;
+          fallbackCanvas.height = window.innerHeight;
+          drawPlanOnCanvas(fallbackCtx, fallbackCanvas.width, fallbackCanvas.height, true);
+        });
+
+        drawPlanOnCanvas(fallbackCtx, fallbackCanvas.width, fallbackCanvas.height, true);
+        showToast('Three.js не завантажився — активний 2D-план складу (дані та JSON працюють)');
+      }
+      syncLeased();
+
+      window.addEventListener('keydown', (e) => {
+        if (document.querySelector('.action-dialog[open]')) return;
+        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+        keys.add(e.code);
+      });
+      window.addEventListener('blur', () => keys.clear());
+      window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+      kpiAisleSel.addEventListener('change', recalculateKPI);
+
+      document.getElementById('btnTeleportAddr').addEventListener('click', () => {
+        teleportToAddress(document.getElementById('tpAddressInput').value);
+      });
+      document.getElementById('tpAddressInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          teleportToAddress(e.target.value);
+        }
+      });
+
+      document.getElementById('btnTeleportParts').addEventListener('click', () => {
+        const addr = `${document.getElementById('tpAisle').value}${document.getElementById('tpSide').value}-${document.getElementById('tpSeq').value}-${document.getElementById('tpLevel').value}`;
+        document.getElementById('tpAddressInput').value = addr;
+        teleportToAddress(addr);
+      });
+
+      document.getElementById('btnTpInspected').addEventListener('click', () => {
+        if (inspectedMeta) teleportToAddress(inspectedMeta.code);
+      });
+
+      const fileInput = document.getElementById('jsonFileInput');
+      const openFile = document.getElementById('jsonOpen');
+      openFile.onclick = () => fileInput.click();
+      fileInput.onchange = async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        fileInput.value = '';
+        openFile.disabled = true;
+        openFile.textContent = 'Обробка…';
+        try {
+          if (window.livePassports) {
+            const report = await prepareFile(file,cellMeta.map(m=>m.code),docks.length);
+            commitReport(report,report.cells.values(),true);
+          } else {
+            applyJsonData(await file.text());
+          }
+          setReportFile(new Blob([file],{type:'application/json'}));
+          showToast('Завантажено ' + file.name);
+        } catch (error) {
+          showToast('Помилка файлу · ' + error.message);
+        } finally {
+          openFile.disabled = false;
+          openFile.textContent = 'Вибрати JSON';
+        }
+      };
+
+      applyJsonData({cells:[]});
+      if (window.livePassports) startWarehouseSync({
+        codes:cellMeta.map(m=>m.code), dockCount:docks.length,
+        revision:()=>reportRevision, commit:commitReport
+      });
+    }
+
+    window.addEventListener('load', () => setTimeout(startWarehouseApp, 150));
+    document.addEventListener('DOMContentLoaded', () => setTimeout(startWarehouseApp, 400));
+  </script>
+</body>
+</html>

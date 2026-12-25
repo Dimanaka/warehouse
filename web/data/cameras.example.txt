@@ -1,0 +1,5 @@
+# Формат: channel;recorder;camera_id (хост і порт задаються в WAREHOUSE_CAMERA_URL)
+# Скопіюйте цей файл як web/data/cameras.txt та заповніть реальними параметрами камер.
+101;1031;VK-01
+201;1031;VK-02
+

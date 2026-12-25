@@ -1,0 +1,30 @@
+services:
+  warehouse:
+    build: .
+    image: warehouse-3d:local
+    restart: unless-stopped
+    init: true
+    ports:
+      - "0.0.0.0:${WAREHOUSE_PORT:-9991}:${WAREHOUSE_PORT:-9991}"
+    environment:
+      WAREHOUSE_NETWORKS: "${WAREHOUSE_NETWORKS:?Set WAREHOUSE_NETWORKS}"
+      WAREHOUSE_HOST: "${WAREHOUSE_HOST:-0.0.0.0}"
+      WAREHOUSE_PORT: "${WAREHOUSE_PORT:-9991}"
+      WAREHOUSE_WEBSOCKET_RECONNECT_SECONDS: "${WAREHOUSE_WEBSOCKET_RECONNECT_SECONDS:-3}"
+      WAREHOUSE_CAMERA_URL: "${WAREHOUSE_CAMERA_URL:-}"
+      WAREHOUSE_UPDATE_INTERVAL: "${WAREHOUSE_UPDATE_INTERVAL:-10}"
+      PHOTO_CACHE_SECONDS: "${PHOTO_CACHE_SECONDS:-604800}"
+      DB_URL: "${DB_URL:-https://api.example.com/db/hs/api/sendreport}"
+      DB_TEST_URL: "${DB_TEST_URL:-https://api.example.com/db_test/hs/api/sendreport}"
+      DB_REQUEST_TIMEOUT: "${DB_REQUEST_TIMEOUT:-30}"
+      DB_LOGIN: "${DB_LOGIN:?Set DB_LOGIN}"
+      DB_PASSWORD: "${DB_PASSWORD:-}"
+    volumes:
+      - "${PASSPORTS_DIR:-./passports}:/app/passports:ro"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"

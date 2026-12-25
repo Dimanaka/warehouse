@@ -1,0 +1,12 @@
+**
+!requirements.txt
+!server/
+!server/**
+!web/
+!web/**
+!docs/
+!docs/user-guide.html
+!docs/screens/
+!docs/screens/*.png
+!tools/
+!tools/**
