@@ -32,7 +32,7 @@ function palletEvents(response, resolveCell) {
     if (!events.has(key)) {
       events.set(key, {code, cell:code ? resolveCell(code) : null, time, stamp, items:[]});
     }
-    const [doc, worker, good] = [row?.pallet, row?.worker, row?.good].map(v => String(v ?? '').trim());
+    const [doc, worker, good] = [row?.doc_number, row?.worker, row?.good].map(v => String(v ?? '').trim());
     const raw = String(row?.qty ?? '').trim().replace(',', '.');
     const qty = raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
     if (doc || worker || good || qty !== null) events.get(key).items.push({doc, worker, good, qty});
