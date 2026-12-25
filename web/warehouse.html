@@ -359,9 +359,15 @@
     #rampCarList { max-height:50vh; overflow:auto; }
     #rampCarList button:not([hidden]) { display:block; width:100%; text-align:left; margin-bottom:5px; line-height:1.5; }
     #rampCars output { font-size:13px; color:#a5e7fa; }
-    #employeeMenu { margin:0; width:min(260px, 95vw); }
-    #employeeMenu::backdrop { background:transparent; }
+    #employeeMenu, #palletMenu { margin:0; width:min(260px, 95vw); }
+    #employeeMenu::backdrop, #palletMenu::backdrop { background:transparent; }
     #routeDialog { width:min(540px,95vw); max-height:85vh; overflow:auto; font-size:14px }
+    #palletHistory { width:min(630px,95vw); max-height:85vh; overflow:auto; font-size:14px }
+    #palletHistory :is(header, #historySearch, li) { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px }
+    #palletHistory :is(strong,input,span) { flex:1; min-width:150px }
+    #palletHistory button { width:auto }
+    #palletHistory ol { padding:0 }
+    #palletHistory li { border-top:1px solid #385066; padding-top:10px }
     #routeDialog header, #routeList li { display:flex; align-items:center; gap:8px }
     #routeDialog strong, #routeList span { flex:1 }
     #routeDialog button { width:auto }
@@ -386,7 +392,7 @@
     @media(max-width:680px) { #recordGrid { grid-template-columns:1fr } }
     #routeList a { color:#67d9ff; text-decoration:none }
     #routeList a:hover { background:#263140; text-decoration:underline }
-    #employeeMenu[open], #employeeMessage form { display:grid; gap:12px; }
+    #employeeMenu[open], #palletMenu[open], #employeeMessage form { display:grid; gap:12px; }
     #employeeMessage textarea {
       display:block; width:100%; margin-top:6px; padding:10px; resize:vertical;
       background:var(--card); color:var(--text); border:1px solid var(--border); font:inherit;
@@ -410,6 +416,20 @@
     <button id="employeeReport">Звіт по роботі</button>
     <button id="employeeRoute">Камери на маршруті</button>
     <button id="employeeWrite">Надіслати повідомлення</button>
+  </dialog>
+  <dialog id="palletMenu" class="action-dialog" aria-labelledby="palletMenuTitle">
+    <strong id="palletMenuTitle"></strong>
+    <button id="palletMenuHistory">Історія палети · Камери</button>
+    <button id="palletMenuContents">Лист вкладення</button>
+  </dialog>
+  <dialog id="palletHistory" class="action-dialog" aria-labelledby="historyTitle">
+    <header><strong id="historyTitle">Історія палети</strong><form method="dialog"><button>Закрити</button></form></header>
+    <form id="historySearch">
+      <input name="pallet" required maxlength="128" autocomplete="off" aria-label="Штрихкод палети" placeholder="Введіть або скануйте штрихкод палети">
+      <button class="primary">Знайти</button>
+    </form>
+    <output aria-live="polite"></output>
+    <ol></ol>
   </dialog>
   <dialog id="routeDialog" class="action-dialog" aria-labelledby="routeTitle">
     <header><strong id="routeTitle"></strong><form method="dialog"><button>Закрити</button></form></header>
@@ -573,6 +593,7 @@
         <button id="btnCamRamp" style="font-size:11px; padding:5px 4px;">Рампа / Ваги</button>
         <button id="btnCamTop" style="font-size:11px; padding:5px 4px;">Огляд зверху</button>
       </div>
+      <button id="openHistory">Історія палети · Камери</button>
       <button id="receivingView" style="color:#5eead4">Надходження · Z-1-1</button>
       <details id="receivingAddress" hidden>
         <summary style="cursor:pointer">Штрихкод комірки Z-1-1</summary>
@@ -1471,14 +1492,38 @@
         }
       });
 
-      function showRouteCameras(person) {
+      const openHistory = createPalletHistory(resolveWorkerPlace, (barcode, previous, current) => {
+        showRouteCameras({name:'Палета ' + barcode}, staff.palletTrip(previous, current));
+      });
+      document.getElementById('openHistory').onclick = () => openHistory();
+      const palletMenu = document.getElementById('palletMenu');
+      palletMenu.onclick = event => {
+        if (event.target === palletMenu) palletMenu.close();
+      };
+      function openPalletMenu(pallet, x, y) {
+        const barcode = pallet.palletBarcode ?? pallet.barcode ?? '';
+        document.getElementById('palletMenuTitle').textContent =
+          (pallet.type ? 'Збирає ' + pallet.name : 'Готова палета') + ' · ' + (barcode || 'Без штрихкоду');
+        document.getElementById('palletMenuHistory').onclick = () => {
+          palletMenu.close();
+          openHistory(barcode);
+        };
+        document.getElementById('palletMenuContents').onclick = () => {
+          palletMenu.close();
+          openPallet(pallet, x, y);
+        };
+        palletMenu.showModal();
+        palletMenu.style.left = Math.max(0, Math.min(x, innerWidth - palletMenu.offsetWidth)) + 'px';
+        palletMenu.style.top = Math.max(0, Math.min(y, innerHeight - palletMenu.offsetHeight)) + 'px';
+      }
+
+      function showRouteCameras(person, trip = staff.lastTrip(person)) {
         const dialog = document.getElementById('routeDialog');
         const list = document.getElementById('routeList');
         const summary = document.getElementById('routeSummary');
         const note = document.getElementById('routeNote');
         document.getElementById('routeTitle').textContent = 'Камери на маршруті · ' + person.name;
         list.replaceChildren();
-        const trip = staff.lastTrip(person);
         const playback = document.getElementById('routePlayback');
         playback.replaceChildren();
         dialog.showModal();
@@ -1489,7 +1534,8 @@
           return;
         }
         const label = event => [event.cell.code, event.time].filter(Boolean).join(' · ');
-        summary.textContent = label(trip.previous) + ' → ' + label(trip.current);
+        const single = trip.previous === trip.current;
+        summary.textContent = single ? label(trip.current) : label(trip.previous) + ' → ' + label(trip.current);
         if (!trip.route) {
           note.textContent = 'Між цими подіями місце працівника на плані не змінилося.';
           return;
@@ -1514,16 +1560,20 @@
         }
         const matches = routeCameras(trip.route, securityCameras, blocked);
         const start = trip.previous.stamp, end = trip.current.stamp;
-        const validTimes = Number.isFinite(start) && Number.isFinite(end) && end > start;
-        const groups = validTimes ? recordingGroups(matches, trip.route.length, start, end) : [{hits:matches}];
-        if (validTimes && matches.length) {
+        const validTimes = Number.isFinite(start) && Number.isFinite(end) && (single || end > start);
+        const grouped = validTimes && trip.route.length > 0;
+        const groups = grouped ? recordingGroups(matches, trip.route.length, start, end) : [{hits:matches}];
+        if (validTimes && matches.length && !grouped) {
+          playback.append(recordingButton('Переглянути разом', matches, start, end));
+        }
+        if (grouped && matches.length) {
           playback.append(recordingButton('Весь маршрут', matches, start, end));
           const hint = document.createElement('p');
           hint.textContent = 'Групи за хвилинами від старту (місцевий час браузера). Перша поява в кадрі оцінена за рівномірного руху.';
           playback.append(hint);
         }
         for (const group of groups) {
-          if (validTimes) {
+          if (grouped) {
             const heading = document.createElement('li');
             heading.className = 'timeGroup';
             const label = document.createElement('span');
@@ -1536,16 +1586,16 @@
             const caption = document.createElement('span');
             caption.textContent = cam.id + ' · ' + cam.zone;
             const info = document.createElement('small');
-            info.textContent = 'Від старту ≈ ' + Math.round(distance) + ' м · ' + cam.direction;
+            info.textContent = (grouped ? 'Від старту ≈ ' + Math.round(distance) + ' м · ' : '') + cam.direction;
             caption.append(info);
-            const recording = cameraRecordingUrl(cam.id, start, end);
+            const recording = validTimes && cameraRecordingUrl(cam.id, start, end);
             const video = document.createElement(recording ? 'a' : 'button');
             video.textContent = 'Запис';
             if (recording) {
               video.href = recording;
               video.target = '_blank';
               video.rel = 'noopener noreferrer';
-              video.title = 'Відкрити архів ' + cam.id + ' між подіями';
+              video.title = 'Відкрити архів ' + cam.id + (single ? ' на час події' : ' між подіями');
             } else {
               video.disabled = true;
               info.textContent += validTimes ? ' · Немає параметрів камери' : ' · Недоступний час запису';
@@ -1556,6 +1606,7 @@
               go.textContent = 'Перейти';
               go.onclick = () => {
                 dialog.close();
+                document.getElementById('palletHistory').close();
                 cameraSelect.value = cam.id;
                 locateSecurityCamera();
               };
@@ -1564,6 +1615,10 @@
             row.append(video);
             list.append(row);
           }
+        }
+        if (validTimes && !grouped) {
+          note.textContent = matches.length ? 'Орієнтовний огляд біля комірки. Запас по 30 с з обох боків.' : 'Камер із можливим оглядом не знайдено.';
+          return;
         }
         note.textContent = (matches.length ? 'Порядок за першою можливою появою в кадрі. ' : 'Камер із можливим оглядом не знайдено. ') +
           'Оцінка за схемою складу (кут 90°, до 35 м)' + (ray ? '' : ' без урахування перешкод') +
@@ -1939,6 +1994,12 @@
           const value = document.createElement('strong');
           value.textContent = p.barcode || 'Штрихкод відсутній';
           caption.append(value);
+          if (p.barcode) {
+            const history = document.createElement('button');
+            history.textContent = 'Історія палети';
+            history.onclick = () => openHistory(p.barcode);
+            caption.append(history);
+          }
           row.append(caption);
           appendQr(row, p.barcode);
           palletCodes.append(row);
@@ -3464,19 +3525,22 @@
           ), camera);
           const hit = raycaster.intersectObjects(scene.children, true).find(({object}) => {
             if (!object.isMesh && !object.isSprite) return false;
-            if (object.material.visible === false || object.material.opacity === 0) return false;
+            // Ready pallets have an invisible picking box around each individual load.
+            if (!object.userData.ready && (object.material.visible === false || object.material.opacity === 0)) return false;
             for (let node = object; node; node = node.parent) if (!node.visible) return false;
             return true;
           });
           if (!hit) return;
           const index = hit.object.userData.rampIndex;
+          const pallet = hit.object.userData.ready || staff.cargoOwner(hit.object);
           const person = staff.employeeFor(hit.object);
-          if (index == null && !person) return;
+          if (index == null && !person && !pallet) return;
           if (locked) document.exitPointerLock();
           if (index != null) return openRampCars(index);
           keys.clear();
           closePreview();
           hoverPallet(null);
+          if (pallet) return openPalletMenu(pallet, x, y);
           employeeActions(person, x, y);
         }
         renderer.domElement.addEventListener('click', (event) => {

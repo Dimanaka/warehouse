@@ -59,7 +59,7 @@ const cameraStreams = (() => {
 
 function cameraRecordingUrl(id, start, end, paddingMs = 30_000) {
   const live = cameraStreams(id);
-  if (!live || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  if (!live || !Number.isFinite(start) || !Number.isFinite(end) || end < start || (end === start && !paddingMs)) return null;
   const utc = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
   const url = new URL(live);
   url.pathname = new URL('record.html', url).pathname;

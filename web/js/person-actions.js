@@ -20,6 +20,74 @@ async function warehouseRequest(action, payload) {
   return data;
 }
 
+function palletEvents(response, resolveCell) {
+  const rows = response?.data ?? response;
+  if (!Array.isArray(rows)) throw new Error('Очікувався список подій палети.');
+  return rows.map(row => {
+    const code = String(row?.cell_id ?? '').trim();
+    const time = formatPersonEvent(row?.date_event);
+    const stamp = time ? Date.parse(row.date_event) : NaN;
+    return {code, cell:code ? resolveCell(code) : null, time, stamp};
+  }).sort((a,b) => (Number.isFinite(a.stamp) ? a.stamp : Infinity) -
+                   (Number.isFinite(b.stamp) ? b.stamp : Infinity));
+}
+
+function createPalletHistory(resolveCell, showTrip) {
+  const dialog = document.getElementById('palletHistory');
+  const form = document.getElementById('historySearch');
+  const input = form.elements.pallet;
+  const status = dialog.querySelector('output');
+  const list = dialog.querySelector('ol');
+  let request = 0;
+  dialog.onclose = () => { request++; };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const id = ++request;
+    const pallet = input.value.trim();
+    list.replaceChildren();
+    status.textContent = pallet ? 'Завантаження…' : 'Введіть штрихкод палети.';
+    if (!pallet) return;
+    try {
+      const response = await warehouseRequest('history', {type_request:'get_history_info', pallet});
+      if (id !== request || !dialog.open) return;
+      const events = palletEvents(response, resolveCell);
+      status.textContent = 'Палета ' + pallet + (events.length ? ' · Подій: ' + events.length : ' · Подій не знайдено');
+      for (const [index, current] of events.entries()) {
+        const row = document.createElement('li');
+        const description = document.createElement('span');
+        description.textContent = (current.code || 'Без адреси') + ' · ' +
+          (Number.isFinite(current.stamp) ? current.time : 'Некоректний час') +
+          (current.cell ? '' : ' · Адресу не знайдено на плані');
+        row.append(description);
+        function addButton(text, previous) {
+          const button = document.createElement('button');
+          button.textContent = text;
+          button.onclick = () => showTrip(pallet, previous, current);
+          row.append(button);
+        }
+        if (current.cell && Number.isFinite(current.stamp)) {
+          addButton('Камери', current);
+          const previous = events[index - 1];
+          if (previous?.cell && previous.stamp < current.stamp) {
+            addButton('Від ' + previous.code + ' →', previous);
+          }
+        }
+        list.append(row);
+      }
+    } catch (error) {
+      if (id === request) status.textContent = error.message;
+    }
+  };
+  return (code = '') => {
+    list.replaceChildren();
+    status.textContent = '';
+    input.value = code;
+    dialog.showModal();
+    input.focus();
+    if (code) form.requestSubmit();
+  };
+}
+
 function warehouseResult(data) {
   const value = data?.success ?? data?.ok ?? data?.status ?? data?.result;
   if (value == null && data?.data != null) return warehouseResult(data.data);
@@ -136,7 +204,7 @@ function routeCameras(route, cameras, blocked) {
     if (cam.exterior) continue;
     const norm = Math.hypot(cam.dx, cam.dz);
     search: for (const segment of route.points) {
-      const steps = Math.ceil(segment.distance / .5);
+      const steps = Math.max(1, Math.ceil(segment.distance / .5));
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const x = segment.x + (segment.endX - segment.x) * t;

@@ -229,6 +229,8 @@ def api_response(api, action, data, test_mode=False):
 
 @app.post("/api/settings")
 @app.post("/api/employee")
+@app.post("/api/history")
+@app.post("/test/api/history")
 @app.post("/api/ramp")
 @app.post("/api/report")
 @app.post("/test/api/settings")

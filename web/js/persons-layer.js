@@ -85,6 +85,18 @@ function createPersonLayer({ THREE, getScene, resolvePlace, aisleCenter, crossZ,
     return {previous, current, route};
   }
 
+  function palletTrip(previous, current) {
+    const cell = current.cell;
+    const x = standingX(cell, 'forklift'), z = cell.pos.z;
+    const route = previous !== current && planRoute({
+      cell:previous.cell, lane:previous.cell.aisle,
+      x:standingX(previous.cell, 'forklift'), z:previous.cell.pos.z
+    }, {cell, targetX:x, targetZ:z, type:'forklift'}, 0);
+    // A single event or a stationary pallet still has a visible position.
+    const stationary = {length:0, points:[{x, z, endX:x, endZ:z, distance:0, start:0}]};
+    return {previous, current, route:route || stationary};
+  }
+
   function planRoute(from, to, now) {
     // До іншого проходу можна дістатись через тунель 22–24.
     // У середині поперечного проїзду lane дорівнює null.
@@ -273,8 +285,8 @@ function createPersonLayer({ THREE, getScene, resolvePlace, aisleCenter, crossZ,
         }
         box(yellow, side*.21, .135, 1.29, .155, .075, 1.22);
       }
-      for (const x of [-.37,0,.37]) box('#996037',x,.135,1.35,.09,.15,1.1);
-      for (let i=0;i<7;i++) box('#e1b071',0,.235,.87+i*.16,.84,.05,.14);
+      for (const x of [-.37,0,.37]) box('#996037',x,.135,1.35,.09,.15,1.1).userData.palletBase = true;
+      for (let i=0;i<7;i++) box('#e1b071',0,.235,.87+i*.16,.84,.05,.14).userData.palletBase = true;
     }
     box(paint, 0, hip + 0.31, 0, 0.41, 0.6, 0.28);
     box('#e2f2ed', 0, hip + 0.22, 0, 0.42, 0.065, 0.29);
@@ -405,6 +417,10 @@ function createPersonLayer({ THREE, getScene, resolvePlace, aisleCenter, crossZ,
     person.joints = [];
     person.wheels = [];
     unit.traverse(child => {
+      if (child.userData.palletBase) {
+        cargoTargets.push(child);
+        owners.set(child, person);
+      }
       if (child.userData.swing) person.joints.push(child);
       if (child.name === 'wheel') person.wheels.push(child);
     });
@@ -497,6 +513,7 @@ function createPersonLayer({ THREE, getScene, resolvePlace, aisleCenter, crossZ,
         currentTask: String(record.current_task ?? '').trim() || '—',
         awaitCount: /^\d+$/.test(count) ? Number(count) : null,
         pallet: record.pallet ?? [],
+        palletBarcode: record.palletBarcode,
         eventTime: formatPersonEvent(record.date_event),
         cell, slot, role, type: record.type, name: String(record.name || 'Без імені'),
         user: String(record.name ?? '').trim(),
@@ -625,5 +642,5 @@ function createPersonLayer({ THREE, getScene, resolvePlace, aisleCenter, crossZ,
       }
     }
   }
-  return { update, recordEvents, lastTrip, draw, tick, employeeFor, extendBounds, hitsCargo, cargoOwner: mesh => visible.checked && owners.get(mesh) };
+  return { update, recordEvents, lastTrip, palletTrip, draw, tick, employeeFor, extendBounds, hitsCargo, cargoOwner: mesh => visible.checked && owners.get(mesh) };
 }

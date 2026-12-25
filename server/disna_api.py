@@ -95,6 +95,12 @@ class WarehouseAPI:
         if action == "employee":
             if not valid_employee_request(data):
                 return 400, {"error": "Некоректний запит щодо співробітника."}
+        elif action == "history":
+            pallet = data.get("pallet")
+            if (data.keys() != {"type_request", "pallet"} or data.get("type_request") != "get_history_info"
+                    or not isinstance(pallet, str) or not pallet.strip() or len(pallet) > 128
+                    or not pallet.isprintable()):
+                return 400, {"error": "Некоректний штрихкод палети."}
         elif action == "ramp":
             if not valid_ramp_request(data):
                 return 400, {"error": "Некоректний запит щодо рампи."}
@@ -106,7 +112,7 @@ class WarehouseAPI:
             return 503, {"error": "На сервері не налаштовано доступ до Disna."}
         test_mode = data.get("testMode", test_mode)
         try:
-            if action in ("employee", "ramp"):
+            if action in ("employee", "ramp", "history"):
                 return 200, report(self.login, self.password, test_mode, data)
             return 200, report(self.login, self.password, test_mode)
         except HTTPError as exc:

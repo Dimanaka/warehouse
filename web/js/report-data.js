@@ -137,6 +137,7 @@ function prepareReport(parsed, addrToIndex, codes, dockCount) {
     if (record.type === 'loader' || record.type === 'other') {
       const role = record.type === 'other' ? 'Комірник' : 'Вантажник';
       const pallet = record.pallet;
+      worker.palletBarcode = String(pallet?.barcode ?? record.pallet_barcode ?? '').trim();
       worker.pallet = readGoods(Array.isArray(pallet) ? pallet : pallet?.goods ?? [], 'pallet',
         role + ' ' + (record.name || 'без імені') + ' · ' + record.place, warnings);
     }
