@@ -57,14 +57,20 @@ const cameraStreams = (() => {
   return id => urls.get(Number(id.slice(2)));
 })();
 
+function recordingLocalTime(ms) {
+  const date = new Date(ms);
+  return new Date(ms - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+}
+
 function cameraRecordingUrl(id, start, end, paddingMs = 30_000) {
   const live = cameraStreams(id);
   if (!live || !Number.isFinite(start) || !Number.isFinite(end) || end < start || (end === start && !paddingMs)) return null;
-  const utc = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  // Preserve the displayed clock time and the recorder's required Z suffix.
+  const archiveTime = ms => recordingLocalTime(ms).replace(/[-:]/g, '') + 'Z';
   const url = new URL(live);
   url.pathname = new URL('record.html', url).pathname;
-  url.searchParams.set('start', utc(start - paddingMs));
-  url.searchParams.set('end', utc(Math.ceil(end / 1000) * 1000 + paddingMs));
+  url.searchParams.set('start', archiveTime(start - paddingMs));
+  url.searchParams.set('end', archiveTime(Math.ceil(end / 1000) * 1000 + paddingMs));
   return url.href;
 }
 
@@ -115,9 +121,6 @@ function showRecordings(recordings, start, end) {
   const initialStart = Math.floor(start / 1000) * 1000 - 30000;
   const initialEnd = Math.ceil(end / 1000) * 1000 + 30000;
   let left = initialStart, right = initialEnd;
-  function localTime(ms) {
-    return new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19);
-  }
   function applyInterval(a, b) {
     if (!Number.isFinite(a) || !Number.isFinite(b) || a >= b) {
       status.textContent = 'Кінець має бути пізніше початку. Інтервал не змінено.';
@@ -150,8 +153,8 @@ function showRecordings(recordings, start, end) {
       (count < frames.length ? ' Для решти скористайтеся керуванням у програвачі.' : '');
   };
   function render() {
-    from.value = localTime(left);
-    to.value = localTime(right);
+    from.value = recordingLocalTime(left);
+    to.value = recordingLocalTime(right);
     document.getElementById('wallTitle').textContent = recordingPeriod(left, right);
     status.textContent = 'Місцевий час браузера. Зміна інтервалу перезавантажує записи. Пауза й відтворення залежать від доступу до відео.';
     grid.replaceChildren();
