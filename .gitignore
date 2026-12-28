@@ -5,3 +5,4 @@ passports/*
 logs/
 deploy.ps1
 .deploy.lock
+deploy-warehouse.sh
