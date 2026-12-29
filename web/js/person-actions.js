@@ -226,14 +226,42 @@ function warehouseResult(data) {
   return null;
 }
 
-function renderReportPage(doc, title, subtitle, data) {
+function employeeReportData(response) {
+  const key = Object.keys(response ?? {}).find(name => name.toLowerCase() === 'data');
+  if (!key) return [];
+  const value = response[key];
+  if (typeof value === 'string' && /^[\[{]/.test(value.trim())) {
+    try { return JSON.parse(value); } catch { /* Keep a plain text report readable. */ }
+  }
+  return value ?? [];
+}
+
+function employeeReportLabel(key) {
+  const words = key.replace(/_+/g, ' ')
+    .replace(/([\p{Ll}\d])(\p{Lu})/gu, '$1 $2')
+    .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2')
+    .trim().split(/\s+/);
+  return words.map((word,i) => {
+    if (/^\p{Lu}{2,}$/u.test(word)) return word;
+    return i ? word.toLowerCase() : word.charAt(0).toUpperCase() + word.slice(1);
+  }).join(' ');
+}
+
+function renderReportPage(doc, title, subtitle, data, employee = false) {
   const add = (parent, tag, text) => {
     const el = doc.createElement(tag);
     if (text !== undefined) el.textContent = text;
     parent.append(el);
     return el;
   };
-  const label = key => key.replaceAll('_', ' ');
+  const label = employee ? employeeReportLabel : key => key.replaceAll('_', ' ');
+  const nested = item => item !== null && typeof item === 'object';
+  function showDetails(parent, key, item) {
+    const details = add(parent, 'details');
+    const count = Array.isArray(item) ? ' (' + item.length + ')' : '';
+    add(details, 'summary', label(key) + count);
+    render(add(details, 'div'), item);
+  }
   function render(parent, value) {
     if (value === null || value === undefined || value === '') {
       parent.textContent = '—';
@@ -249,19 +277,43 @@ function renderReportPage(doc, title, subtitle, data) {
       }
       const keys = [...new Set(value.flatMap(row => Object.keys(row)))];
       if (!keys.length) return void add(parent, 'p', 'Немає даних');
+      // Keep summary columns aligned even when only some records contain detail rows.
+      const columns = employee ? keys.filter(key => !value.some(row => nested(row[key])) ||
+        value.some(row => Object.hasOwn(row,key) && row[key] != null && !nested(row[key]))) : keys;
       const table = add(add(parent, 'section'), 'table');
       const head = add(add(table, 'thead'), 'tr');
-      for (const key of keys) add(head, 'th', label(key));
+      for (const key of columns) add(head, 'th', label(key));
+      if (!columns.length) add(head, 'th', 'Деталі');
       const body = add(table, 'tbody');
       for (const row of value) {
-        const tr = add(body, 'tr');
-        for (const key of keys) render(add(tr, 'td'), Object.hasOwn(row, key) ? row[key] : null);
+        if (columns.length) {
+          const tr = add(body, 'tr');
+          for (const key of columns) {
+            const item = Object.hasOwn(row,key) ? row[key] : null;
+            render(add(tr, 'td'), employee && nested(item) ? null : item);
+          }
+        }
+        if (employee) {
+          const children = Object.entries(row).filter(([,item]) => nested(item));
+          if (!children.length && columns.length) continue;
+          const cell = add(add(body, 'tr'), 'td');
+          cell.colSpan = columns.length || 1;
+          cell.className = 'breakdown';
+          if (!children.length) cell.textContent = '—';
+          for (const [key,item] of children) showDetails(cell,key,item);
+        }
       }
     } else {
-      for (const [key, item] of Object.entries(value)) {
+      const entries = Object.entries(value);
+      const hasTotals = employee && entries.some(([,item]) => item != null && !nested(item));
+      for (const [key, item] of entries) {
+        if (hasTotals && nested(item)) continue;
         const block = add(parent, 'article');
         add(block, 'strong', label(key));
         render(add(block, 'div'), item);
+      }
+      if (hasTotals) for (const [key,item] of entries) {
+        if (nested(item)) showDetails(parent,key,item);
       }
     }
   }
@@ -274,6 +326,10 @@ function renderReportPage(doc, title, subtitle, data) {
     section{overflow:auto;margin:8px 0} table{width:100%;border-collapse:collapse}
     th,td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid #dde5ed}
     th{background:#16354e;color:white} tr:nth-child(even){background:#f5f8fa}
+    td.breakdown{padding:0 12px 8px 24px;background:#f0f7fa;border-left:3px solid #228477}
+    details{margin:6px 0} summary{cursor:pointer;color:#126550;font-weight:600;padding:4px 0}
+    details>div{padding-left:12px;border-left:2px solid #c7dfdf}
+    details table{background:white;font-size:14px} details th{background:#376278}
     td,div,li{white-space:pre-wrap;overflow-wrap:anywhere} td{min-width:6em}
     @media print{section{overflow:visible}main{margin:0;padding:0}body{font-size:10pt}}
   `);
@@ -315,10 +371,10 @@ async function openEmployeeReport(user, toast) {
   doc.body.textContent = 'Завантаження звіту…';
   try {
     const data = await warehouseRequest('employee', {type_request:'day_report', user});
-    if (data?.success === false || data?.ok === false) {
-      throw new Error(data.message || 'Не вдалося отримати звіт.');
+    if (data?.success === false || data?.ok === false || data?.status === false || data?.Status === false) {
+      throw new Error(data.message || data.Message || 'Не вдалося отримати звіт.');
     }
-    if (!tab.closed) renderReportPage(doc, 'Звіт по роботі за день', user, data);
+    if (!tab.closed) renderReportPage(doc, 'Звіт по роботі за день', user, employeeReportData(data), true);
   } catch (error) {
     if (!tab.closed) doc.body.textContent = error.message;
   }
