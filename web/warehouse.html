@@ -247,6 +247,8 @@
       gap: 8px;
     }
 
+    #mainPage > details > summary { cursor:pointer; color:#67d9ff; font-size:14px; font-weight:600 }
+    #mainPage .section-body { display:flex; flex-direction:column; gap:8px; margin-top:8px }
     .section-header {
       font-size: 11px;
       text-transform: uppercase;
@@ -620,7 +622,7 @@
     </div>
     <div id="mainPage">
     <details class="section" open>
-      <summary style="cursor:pointer;color:#67d9ff;font-size:14px;font-weight:600">Сцени</summary>
+      <summary>Сцени</summary>
       <div class="grid-2" style="margin-top:8px">
         <button id="btnCamTop">Огляд зверху</button>
         <button id="btnResetStart">На старт (рампи)</button>
@@ -631,6 +633,10 @@
       <div id="receivingPages" hidden style="text-align:center">
         <button id="receivingPrev">‹ Назад</button> <span></span> <button id="receivingNext">Далі ›</button>
       </div>
+      <div id="loadLegend" hidden style="font-size:12px;margin-top:8px">
+        <span style="color:#ffbe52">□ За планом</span> · <span style="color:#4ade80">■ Завантажено</span>
+      </div>
+      <div id="rampList" class="grid-2" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:8px" aria-label="Стан рамп"></div>
     </details>
     <div class="section">
       <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap">
@@ -658,7 +664,14 @@
       <label title="Розрахований маршрут між двома останніми адресами">
         <input id="animatePersons" type="checkbox" checked style="width:auto"> Анімація переміщення
       </label>
-      <div id="personList"></div>
+    </div>
+    <details class="section" open>
+      <summary>Поточна зміна</summary>
+      <div id="personList" style="margin-top:8px"></div>
+    </details>
+    <details class="section" open>
+      <summary>Готові палети</summary>
+      <div class="section-body">
       <label for="filterNetwork">Мережа</label>
       <select id="filterNetwork"><option value="">Усі мережі</option></select>
       <label for="filterDelivery" style="margin-top:8px">↳ № відвантаження · точний збіг</label>
@@ -669,7 +682,8 @@
       <div id="deliveryNumbers" hidden></div>
       <small id="deliveryPoint" hidden style="color:#67d9ff;overflow-wrap:anywhere"></small>
       <button id="locateReady" hidden></button>
-    </div>
+      </div>
+    </details>
     <div class="section">
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <span class="section-header">Показники (К / С / З / Б)</span>
@@ -685,10 +699,6 @@
         <div class="kpi-box"><span>З (Зайняті)</span><strong id="kpiZ" style="color:#60a5fa">0</strong></div>
         <div class="kpi-box"><span>Б (Блок.)</span><strong id="kpiB" style="color:#f87171">0</strong></div>
       </div>
-      <div id="loadLegend" hidden style="font-size:12px">
-        <span style="color:#ffbe52">□ За планом</span> · <span style="color:#4ade80">■ Завантажено</span>
-      </div>
-      <div id="rampList" class="grid-2" style="grid-template-columns:repeat(2,minmax(0,1fr))" aria-label="Стан рамп"></div>
       <label for="securityCamera">Затримайте курсор на камері для перегляду відео</label>
       <div style="display:flex;gap:6px">
         <select id="securityCamera" style="flex:1;min-width:0"><option value="">Усі камери (57)</option></select>
@@ -758,7 +768,7 @@
       </div>
     </div>
     <details class="section">
-      <summary style="cursor:pointer;color:#67d9ff;font-size:14px;font-weight:600">Легенда</summary>
+      <summary>Легенда</summary>
       <div id="statusLegend" style="margin-top:10px">
       <div class="section-header">Працівники</div>
       <div class="legend-item"><span style="color:#ff9861">■ Карщики</span></div>
@@ -818,6 +828,7 @@
   <script src="./js/camera-streams.js"></script>
   <script src="./js/works-panel.js"></script>
   <script>
+    enableBarcodeCopy(document);
     // Реальна схема складу: проїзди справа наліво A -> M
     // Крило A–F: ряди 1–56, поперечний проїзд-тунель на рядах 22–24 (вільні яруси 1–3, комірки на ярусах 4–7)
     // Крило G–M: ряди 1–30 у глибині, попереду відкрита зона рампи, воріт та ваг ("ВЕСЫ")
@@ -1591,7 +1602,7 @@
       });
 
       const openHistory = createPalletHistory(resolveWorkerPlace, (barcode, previous, current, events) => {
-        showRouteCameras({name:'Палета ' + barcode}, staff.palletTrip(previous, current), events);
+        showRouteCameras({name:'Палета ' + barcode, palletBarcode:barcode}, staff.palletTrip(previous, current), events);
       });
       document.getElementById('openHistory').onclick = () => openHistory();
       const palletMenu = document.getElementById('palletMenu');
@@ -1602,6 +1613,7 @@
         const barcode = pallet.palletBarcode ?? pallet.barcode ?? '';
         document.getElementById('palletMenuTitle').textContent =
           (pallet.type ? 'Збирає ' + pallet.name : 'Готова палета') + ' · ' + (barcode || 'Без штрихкоду');
+        addBarcodeCopy(document.getElementById('palletMenuTitle'), barcode);
         document.getElementById('palletMenuHistory').onclick = () => {
           palletMenu.close();
           openHistory(barcode);
@@ -1624,6 +1636,7 @@
         const summary = document.getElementById('routeSummary');
         const note = document.getElementById('routeNote');
         document.getElementById('routeTitle').textContent = 'Камери на маршруті · ' + person.name;
+        if (events.length) addBarcodeCopy(document.getElementById('routeTitle'), person.palletBarcode);
         list.replaceChildren();
         const playback = document.getElementById('routePlayback');
         playback.replaceChildren();
@@ -2041,6 +2054,7 @@
           line.className = 'goods-row';
           const name = document.createElement('span');
           name.textContent = [item.sku,item.barcode].filter(Boolean).join(' · ');
+          addBarcodeCopy(name, item.barcode);
           if ('boxes' in item) {
             const info = document.createElement('small');
             info.style.cssText = 'display:block;color:#8fdecf;margin-top:3px';
@@ -2077,6 +2091,7 @@
           caption.textContent = p.truck ? 'Палета · рампа №' + (p.truck.index + 1) : 'Готова палета · ' + p.cell;
           const value = document.createElement('strong');
           value.textContent = p.barcode || 'Штрихкод відсутній';
+          addBarcodeCopy(value, p.barcode);
           caption.append(value);
           if (p.barcode) {
             const history = document.createElement('button');
@@ -2099,7 +2114,8 @@
       let resumeMouseLook = false;
       function openPallet(person, x, y) {
         const sections = (person.items || [person]).map(p => ({
-          title: 'Палета · ' + p.name, rows: p.pallet, empty: 'Порожня палета'
+          title: 'Палета · ' + p.name + (p.palletBarcode ? ' · ' + p.palletBarcode : ''),
+          barcode:p.palletBarcode || p.barcode, rows: p.pallet, empty: 'Порожня палета'
         }));
         openSheet(sections, x, y, person);
       }
@@ -2113,7 +2129,7 @@
           const pack = cell.packing;
           const note = pack ? 'Коробів · ' + pack.boxes + ' × ' + pack.box +
             ' шт. · Окремих пляшок · ' + pack.bottles + ' · Палета · ' + cell.qty + ' / ' + pack.pallet + ' шт.' : '';
-          return {title, rows, note, empty:'Немає товарів'};
+          return {title, rows, note, barcode:cell.addressBarcode, empty:'Немає товарів'};
         });
         openSheet(sections, x, y);
       }
@@ -2125,13 +2141,14 @@
         hoverPallet(person);
         palletPanel.replaceChildren();
         palletPanel.hidden = false;
-        for (const {title, rows, empty, note} of sections) {
+        for (const {title, rows, empty, note, barcode} of sections) {
           const section = document.createElement('section');
           showGoods(section, rows, title);
           if (section.hidden) {
             section.hidden = false;
             section.textContent = title + ' · ' + empty;
           }
+          addBarcodeCopy(section.querySelector('h4') || section, barcode);
           if (note) {
             const info = document.createElement('p');
             info.textContent = note;
@@ -2165,6 +2182,7 @@
         }
       }
       document.addEventListener('pointerdown', event => {
+        if (event.target.closest('[data-copy-barcode]')) return;
         if (previewPanel.contains(event.target)) return;
         // Handle the scene click after pointerup so it cannot reopen the same pallet.
         if (resumeMouseLook && event.target === renderer.domElement && event.button === 0) return;
@@ -2179,6 +2197,7 @@
         if (!tab) return showToast('Дозвольте відкриття нової вкладки для листа вкладення');
         tab.opener = null;
         const doc = tab.document;
+        enableBarcodeCopy(doc);
         doc.documentElement.lang = 'uk';
         doc.title = 'Лист вкладення';
         const style = doc.createElement('style');
@@ -2224,6 +2243,7 @@
         const locationCode = meta?.addressBarcode || '';
         document.getElementById('addressRow').hidden = !locationCode;
         document.getElementById('addressValue').textContent = locationCode;
+        addBarcodeCopy(document.getElementById('addressValue'), locationCode);
         const addressQr = document.getElementById('addressQr');
         addressQr.replaceChildren();
         appendQr(addressQr,locationCode);
@@ -2251,6 +2271,7 @@
         document.getElementById('inspSeqLevel').textContent = `${meta.seq} / ${meta.level}`;
         document.getElementById('inspSku').textContent = meta.sku || '—';
         document.getElementById('inspBarcode').textContent = meta.barcode || '—';
+        addBarcodeCopy(document.getElementById('inspBarcode'), meta.barcode);
         showPhoto(meta);
         document.getElementById('inspQty').textContent = meta.qty ? `${meta.qty} шт.` : '0';
         btn.disabled = false;

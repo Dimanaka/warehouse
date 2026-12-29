@@ -1,3 +1,65 @@
+function addBarcodeCopy(holder, value) {
+  const code = String(value ?? '').trim();
+  if (!code) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.copyBarcode = code;
+  button.title = 'Скопіювати в буфер обміну';
+  button.setAttribute('aria-label', 'Скопіювати штрихкод ' + code);
+  holder.append(button);
+}
+
+// Delegation also handles the cloned packing list in a separate window.
+function enableBarcodeCopy(doc) {
+  const css = doc.createElement('style');
+  css.textContent = `
+    button[data-copy-barcode] { display:inline-flex; align-items:center; justify-content:center;
+      width:25px !important; height:25px; margin-left:4px; padding:0; vertical-align:middle;
+      color:inherit; background:transparent; border:1px solid currentColor; border-radius:5px;
+      font:18px/1 system-ui; cursor:pointer }
+    button[data-copy-barcode]::before { content:"⧉" }
+    button[data-copy-barcode]:hover { background:#4598da38 }
+    button[data-copy-barcode][data-copied]::before { content:"✓" }
+  `;
+  doc.head.append(css);
+  doc.addEventListener('click', async event => {
+    const button = event.target.closest('button[data-copy-barcode]');
+    if (!button) return;
+    event.stopPropagation();
+    const code = button.dataset.copyBarcode;
+    const view = doc.defaultView;
+    try {
+      await view.navigator.clipboard.writeText(code);
+    } catch {
+      // Local HTTP deployments may not expose the Clipboard API.
+      const field = doc.createElement('textarea');
+      field.value = code;
+      field.readOnly = true;
+      field.style.cssText = 'position:fixed;left:0;top:0;opacity:0;pointer-events:none';
+      (button.closest('dialog') || doc.body).append(field);
+      let copied = false;
+      try {
+        field.select();
+        copied = doc.execCommand('copy');
+      } catch { /* Offer manual copying below. */ }
+      finally {
+        field.remove();
+        button.focus({preventScroll:true});
+      }
+      if (!copied) {
+        view.prompt('Скопіюйте штрихкод за допомогою Ctrl+C', code);
+        return;
+      }
+    }
+    button.dataset.copied = 'true';
+    button.title = 'Штрихкод скопійовано';
+    view.setTimeout(() => {
+      delete button.dataset.copied;
+      button.title = 'Скопіювати в буфер обміну';
+    }, 1600);
+  }, true);
+}
+
 async function warehouseRequest(action, payload) {
   let response, data;
   const apiPrefix = location.pathname === '/test' ? '/test/api/' : '/api/';
@@ -116,6 +178,7 @@ function createPalletHistory(resolveCell, showTrip) {
       const events = palletEvents(response, resolveCell);
       renderPalletSummary(totals, events, 'Збирання за всю історію палети');
       status.textContent = 'Палета ' + pallet + (events.length ? ' · Подій: ' + events.length : ' · Подій не знайдено');
+      addBarcodeCopy(status, pallet);
       for (const [index, current] of events.entries()) {
         const row = document.createElement('li');
         const description = document.createElement('span');
