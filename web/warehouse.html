@@ -635,12 +635,14 @@
         <input type="checkbox" id="showReady" checked style="width:auto"> Показувати готові палети
       </label>
       <label style="color:var(--text);font-size:13px">
+        <input type="checkbox" id="showLeased" autocomplete="off" style="width:auto"> Показувати орендовані проїзди K, L, M і рампу №5
+      </label>
+      <label style="color:var(--text);font-size:13px">
         <input id="filterStaff" type="checkbox" style="width:auto"> Лише комірки з працівниками
       </label>
       <label style="color:var(--text);font-size:13px">
         <input id="showPersons" type="checkbox" checked style="width:auto"> Працівники · <span id="personCount">0</span>
       </label>
-      <div style="font-size:12px"><span style="color:#ff9861">■ Карщики</span>　<span style="color:#47e4b5">● Вантажники</span>　<span style="color:#bc95ff">◆ Комірники</span></div>
       <label title="Розрахований маршрут між двома останніми адресами">
         <input id="animatePersons" type="checkbox" checked style="width:auto"> Анімація переміщення
       </label>
@@ -681,22 +683,14 @@
         <button id="btnCamTop" style="font-size:11px; padding:5px 4px;">Огляд зверху</button>
       </div>
       <button id="receivingView" style="color:#5eead4">Надходження · Z-1-1</button>
-      <details id="receivingAddress" hidden>
-        <summary style="cursor:pointer">Штрихкод комірки Z-1-1</summary>
-        <div id="receivingQr" style="overflow-wrap:anywhere"></div>
-      </details>
       <div id="receivingPages" hidden style="text-align:center">
         <button id="receivingPrev">‹ Назад</button> <span></span> <button id="receivingNext">Далі ›</button>
       </div>
       <button id="outsideRamps">Огляд рамп ззовні</button>
-      <small style="color:var(--muted)">Правий клік на рампі — призначити авто</small>
       <div id="loadLegend" hidden style="font-size:12px">
         <span style="color:#ffbe52">□ За планом</span> · <span style="color:#4ade80">■ Завантажено</span>
       </div>
       <div id="rampList" class="grid-2" style="grid-template-columns:repeat(2,minmax(0,1fr))" aria-label="Стан рамп"></div>
-      <label style="font-size:12px">
-        <input type="checkbox" id="showLeased" autocomplete="off" style="width:auto"> Показувати орендовані проїзди K, L, M і рампу №5
-      </label>
       <label for="securityCamera">Затримайте курсор на камері для перегляду відео</label>
       <div style="display:flex;gap:6px">
         <select id="securityCamera" style="flex:1;min-width:0"><option value="">Усі камери (57)</option></select>
@@ -741,10 +735,7 @@
     </div>
 
     <div class="section">
-      <div class="grid-2">
-        <button id="legendTab" aria-pressed="false" aria-controls="statusLegend">Легенда</button>
-        <button id="filterTab" class="primary" aria-pressed="true" aria-controls="cellFilters">Фільтри</button>
-      </div>
+      <div class="section-header" id="filterHeading">Фільтри</div>
       <div id="cellFilters">
         <label for="filterBarcode">Штрихкод · точний збіг</label>
         <input id="filterBarcode" type="search" autocomplete="off" placeholder="Введіть або відскануйте ШК">
@@ -768,7 +759,15 @@
           <button id="clearFilters">Скинути фільтри</button>
         </div>
       </div>
-      <div id="statusLegend" hidden>
+    </div>
+    <details class="section">
+      <summary style="cursor:pointer;color:#67d9ff;font-size:14px;font-weight:600">Легенда</summary>
+      <div id="statusLegend" style="margin-top:10px">
+      <div class="section-header">Працівники</div>
+      <div class="legend-item"><span style="color:#ff9861">■ Карщики</span></div>
+      <div class="legend-item"><span style="color:#47e4b5">● Вантажники</span></div>
+      <div class="legend-item"><span style="color:#bc95ff">◆ Комірники</span></div>
+      <div class="section-header" style="margin-top:10px">Комірки</div>
       <div class="legend-item"><span class="swatch" style="background:#e2e8f0"></span><span>Вільна</span></div>
       <div class="legend-item"><span class="swatch" style="background:#cbd5e1; color:#dc2626">X</span><span>Вільна заблокована (X)</span></div>
       <div class="legend-item"><span class="swatch" style="background:#ef4444; color:#fff">X</span><span>З товаром заблокована (X)</span></div>
@@ -779,7 +778,7 @@
       <div class="legend-item"><span class="swatch" style="background:#475569"></span><span>Неліквід</span></div>
       <div class="legend-item"><span class="swatch" style="background:#60a5fa"></span><span>З товаром</span></div>
       </div>
-    </div>
+    </details>
 
     </div>
     <div id="servicePage" hidden>
@@ -1740,24 +1739,12 @@
       const quantityInput = document.getElementById('filterQty');
       const operatorInput = document.getElementById('filterOp');
       const staffInput = document.getElementById('filterStaff');
-      const filterTab = document.getElementById('filterTab');
-      const legendTab = document.getElementById('legendTab');
+      const filterHeading = document.getElementById('filterHeading');
       const nextMatch = document.getElementById('nextMatch');
       const compareQty = {
         lt: (a,b) => a < b, le: (a,b) => a <= b, eq: (a,b) => a === b,
         ne: (a,b) => a !== b, ge: (a,b) => a >= b, gt: (a,b) => a > b
       };
-      function showFilters(open) {
-        document.getElementById('statusLegend').hidden = open;
-        document.getElementById('cellFilters').hidden = !open;
-        for (const tab of [filterTab, legendTab]) {
-          const selected = tab === filterTab ? open : !open;
-          tab.classList.toggle('primary', selected);
-          tab.setAttribute('aria-pressed', String(selected));
-        }
-      }
-      legendTab.onclick = () => showFilters(false);
-      filterTab.onclick = () => showFilters(true);
 
       function refreshCells() {
         const number = deliveryKey(deliveryInput.value);
@@ -1790,7 +1777,7 @@
         const {people,pallets} = delivery ? deliveryMatches() : {people:[],pallets:[]};
         const count = delivery ? people.length + pallets.length : visibleCells.length + Number(incomingCount>0);
         const filterCount = delivery ? count : matchedCells + Number(incomingCount>0);
-        filterTab.textContent = active ? 'Фільтри • ' + filterCount : 'Фільтри';
+        filterHeading.textContent = active ? 'Фільтри • ' + filterCount : 'Фільтри';
         document.getElementById('filterCount').textContent = delivery
           ? 'Палет: ' + count + ' · У працівників: ' + people.length + ' · Готові: ' + pallets.length
           : compare && !Number.isFinite(threshold)
@@ -2340,7 +2327,7 @@
       }
 
       function commitReport(report, rows, full) {
-        const {incoming,receivingBarcode,workers,nextRamps,warnings,skippedCount} = report;
+        const {incoming,workers,nextRamps,warnings,skippedCount} = report;
         for (const [code, photo] of photoCache) {
           if (photo.image === placeholder && performance.now()-photo.missingSince > 60000) photoCache.delete(code);
         }
@@ -2357,10 +2344,6 @@
           changed = true;
         }
         if (incoming) {
-          const qr = document.getElementById('receivingQr');
-          document.getElementById('receivingAddress').hidden = !receivingBarcode;
-          qr.textContent = receivingBarcode;
-          appendQr(qr,receivingBarcode);
           receiving.set(incoming);
           changed = true;
         }
