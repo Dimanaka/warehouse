@@ -286,6 +286,121 @@ function routeCameras(route, cameras, blocked) {
   return hits.sort((a,b) => a.distance - b.distance || a.range - b.range);
 }
 
+function taskDeliveryTime(number, today) {
+  const key = deliveryDateKey(number);
+  if (!key) return Infinity;
+  const month = Math.floor(key / 100) - 1, day = key % 100;
+  let nearest = Infinity;
+  for (const offset of [-1,0,1]) {
+    const date = new Date(today.getFullYear() + offset, month, day);
+    if (date.getMonth() === month && Math.abs(date - today) < Math.abs(nearest - today)) {
+      nearest = date.getTime();
+    }
+  }
+  return nearest;
+}
+
+function groupAvailableTasks(response, today = new Date()) {
+  const rows = response?.data ?? response;
+  if (response?.status === false || !Array.isArray(rows)) {
+    throw Error(response?.message || response?.errors?.[0] || 'Не вдалося отримати перелік задач.');
+  }
+  const networks = new Map();
+  const compare = new Intl.Collator('uk', {numeric:true}).compare;
+  for (const row of rows) {
+    const doc = row?.doc_number;
+    if (!Number.isSafeInteger(doc) && !(typeof doc === 'string' && doc.trim())) continue;
+    const network = String(row.мережа ?? '').trim() || 'Без мережі';
+    const number = String(row.number_delivery ?? '').trim() || 'Без номера відвантаження';
+    if (!networks.has(network)) networks.set(network, new Map());
+    const deliveries = networks.get(network);
+    if (!deliveries.has(number)) {
+      deliveries.set(number, {number, time:taskDeliveryTime(number,today), tasks:[]});
+    }
+    const guid = typeof row.doc_guid === 'string' ? row.doc_guid.trim() : '';
+    deliveries.get(number).tasks.push({doc, guid, point:String(row.point_delivery ?? '').trim()});
+  }
+  return [...networks].sort(([a],[b]) => compare(a,b)).map(([name, deliveries]) => ({
+    name, deliveries:[...deliveries.values()].sort((a,b) => a.time - b.time || compare(a.number,b.number))
+  }));
+}
+
+function createTaskPicker(toast) {
+  const dialog = document.getElementById('taskPicker');
+  const tree = document.getElementById('taskTree');
+  const status = dialog.querySelector('output');
+  const close = dialog.querySelector('button');
+  let revision = 0;
+  dialog.oncancel = event => { if (close.disabled) event.preventDefault(); };
+  function branch(parent, label, expanded) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = label;
+    details.open = expanded;
+    details.append(summary);
+    parent.append(details);
+    return details;
+  }
+  async function assign(user, doc, guid) {
+    if (close.disabled || !guid) return;
+    const publicMessage = text => String(text).replaceAll(guid, '№ ' + doc);
+    close.disabled = true;
+    tree.inert = true;
+    dialog.scrollTop = 0;
+    status.textContent = 'Призначення задачі № ' + doc + '…';
+    try {
+      const response = await warehouseRequest('employee', {type_request:'set_task_for_user', doc_guid:guid, user});
+      const result = warehouseResult(response);
+      if (result === true) {
+        dialog.close();
+        toast('Задачу № ' + doc + ' призначено · ' + user);
+        return;
+      }
+      status.textContent = publicMessage(response?.message || response?.errors?.[0] ||
+        (result === false ? 'Система відхилила призначення.' : 'Система не підтвердила призначення.'));
+    } catch (error) {
+      status.textContent = publicMessage(error.message);
+    } finally {
+      close.disabled = false;
+      tree.inert = false;
+    }
+  }
+  return async (user, workerType) => {
+    const id = ++revision;
+    document.getElementById('taskTitle').textContent = 'Призначити задачу · ' + user;
+    tree.replaceChildren();
+    status.textContent = 'Завантаження вільних задач…';
+    dialog.showModal();
+    dialog.scrollTop = 0;
+    try {
+      const response = await warehouseRequest('employee', {
+        type_request:'get_unuse_tasks', type_worker:workerType
+      });
+      if (id !== revision || !dialog.open) return;
+      const groups = groupAvailableTasks(response);
+      status.textContent = groups.length ? 'Розгорніть відвантаження й натисніть задачу, щоб одразу призначити її.' :
+        'Немає доступних задач із номером документа.';
+      for (const group of groups) {
+        const network = branch(tree, group.name, groups.length === 1);
+        for (const delivery of group.deliveries) {
+          const node = branch(network, delivery.number + ' · задач: ' + delivery.tasks.length, group.deliveries.length === 1);
+          for (const {doc, guid, point} of delivery.tasks) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = (point || 'Без точки доставки') + ' · № ' + doc;
+            button.disabled = !guid;
+            if (!guid) button.textContent += ' · Призначення недоступне';
+            button.onclick = () => assign(user, doc, guid);
+            node.append(button);
+          }
+        }
+      }
+    } catch (error) {
+      if (id === revision) status.textContent = error.message;
+    }
+  };
+}
+
 function createEmployeeActions(toast, showRoute) {
   const menu = document.getElementById('employeeMenu');
   const dialog = document.getElementById('employeeMessage');
@@ -297,6 +412,12 @@ function createEmployeeActions(toast, showRoute) {
   let user, pending = false;
   menu.onclick = e => { if (e.target === menu) menu.close(); };
   let selectedPerson;
+  const openTasks = createTaskPicker(toast);
+  const assign = document.getElementById('employeeAssign');
+  assign.onclick = () => {
+    menu.close();
+    openTasks(user, selectedPerson.type);
+  };
   document.getElementById('employeeRoute').onclick = () => {
     menu.close();
     showRoute(selectedPerson);
@@ -358,6 +479,7 @@ function createEmployeeActions(toast, showRoute) {
   return (person, x, y) => {
     selectedPerson = person;
     user = person.user;
+    assign.disabled = !user || !person.type;
     document.getElementById('employeeReport').disabled = !user;
     document.getElementById('employeeWrite').disabled = !user;
     document.getElementById('employeeName').textContent = person.name;

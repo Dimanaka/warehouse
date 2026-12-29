@@ -376,6 +376,15 @@
     #rampCars output { font-size:13px; color:#a5e7fa; }
     #employeeMenu, #palletMenu { margin:0; width:min(260px, 95vw); }
     #employeeMenu::backdrop, #palletMenu::backdrop { background:transparent; }
+    #taskPicker { width:min(580px,95vw); max-height:85vh; overflow:auto; font-size:14px }
+    #taskPicker header { display:flex; align-items:center; justify-content:space-between; gap:10px }
+    #taskPicker header button { width:auto }
+    #taskPicker output { display:block; margin:10px 0; color:#b6cadf }
+    #taskTree details { padding-left:12px }
+    #taskTree > details { padding:6px 0; border-top:1px solid #385066 }
+    #taskTree summary { color:#67d9ff; cursor:pointer; padding:7px 0 }
+    #taskTree details details summary { color:#5eead4 }
+    #taskTree button { width:100%; text-align:left; margin:3px 0; overflow-wrap:anywhere }
     #routeDialog { width:min(540px,95vw); max-height:85vh; overflow:auto; font-size:14px }
     #palletHistory { width:min(630px,95vw); max-height:85vh; overflow:auto; font-size:14px }
     #palletHistory :is(header, #historySearch, li) { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px }
@@ -437,8 +446,14 @@
   <dialog id="employeeMenu" class="action-dialog" aria-labelledby="employeeName">
     <strong id="employeeName"></strong>
     <button id="employeeReport">Звіт по роботі</button>
+    <button id="employeeAssign">Призначити задачу</button>
     <button id="employeeRoute">Камери на маршруті</button>
     <button id="employeeWrite">Надіслати повідомлення</button>
+  </dialog>
+  <dialog id="taskPicker" class="action-dialog" aria-labelledby="taskTitle">
+    <header><strong id="taskTitle"></strong><form method="dialog"><button>Закрити</button></form></header>
+    <output role="status"></output>
+    <div id="taskTree"></div>
   </dialog>
   <dialog id="palletMenu" class="action-dialog" aria-labelledby="palletMenuTitle">
     <strong id="palletMenuTitle"></strong>

@@ -41,7 +41,7 @@ def report(login, password, test_mode=False, payload=None):
         try:
             return json.loads(raw)
         except json.JSONDecodeError:
-            if payload and payload["type_request"] in ("send_message", "set_car_to_ramp") and raw.lower() in {
+            if payload and payload["type_request"] in ("send_message", "set_car_to_ramp", "set_task_for_user") and raw.lower() in {
                 "ok", "success", "успіх", "true", "false", "error", "failure", "ні"
             }:
                 return raw
@@ -65,8 +65,19 @@ def valid_ramp_request(data):
 
 
 def valid_employee_request(data):
+    if data.get("type_request") == "get_unuse_tasks":
+        return (data.keys() == {"type_request", "type_worker"}
+                and data["type_worker"] in ("forklift", "loader", "other"))
     if not isinstance(data.get("user"), str) or not data["user"].strip():
         return False
+    if data.get("type_request") == "set_task_for_user":
+        guid = data.get("doc_guid")
+        if data.keys() != {"type_request", "doc_guid", "user"} or not isinstance(guid, str):
+            return False
+        try:
+            return UUID(guid).int != 0
+        except ValueError:
+            return False
     if data.get("type_request") == "day_report":
         return data.keys() == {"type_request", "user"}
     if data.get("type_request") != "send_message" or data.keys() != {"type_request", "user", "type", "text"}:
