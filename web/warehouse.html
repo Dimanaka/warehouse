@@ -198,7 +198,8 @@
     @media (min-width: 830px) {
       body.panel-closed:not(.network-overview) #minimap-box { display: flex; }
     }
-    #personList { display: grid; gap: 5px; max-height: 152px; overflow-y: auto; }
+    #personList { display:grid; grid-auto-rows:max-content; gap:5px; overflow-y:auto; }
+    #personList:has(> :nth-child(4)) { scrollbar-gutter:stable }
     .panel-closed #receivingPages:not([hidden]) {
       position:fixed; top:54px; left:50%; transform:translateX(-50%);
       padding:6px; border-radius:8px; background:var(--panel); z-index:30;
@@ -546,7 +547,7 @@
     </header>
     <div id="palletContents"></div>
   </div>
-  <details id="cell-inspector" open>
+  <details id="cell-inspector">
     <summary class="cell-title">
       <span id="palletHeading">Готові палети</span>
       <span id="inspCode">Наведіть на комірку</span>
@@ -621,7 +622,7 @@
       </div>
     </div>
     <div id="mainPage">
-    <details class="section" open>
+    <details class="section">
       <summary>Сцени</summary>
       <div class="grid-2" style="margin-top:8px">
         <button id="btnCamTop">Огляд зверху</button>
@@ -665,11 +666,11 @@
         <input id="animatePersons" type="checkbox" checked style="width:auto"> Анімація переміщення
       </label>
     </div>
-    <details class="section" open>
+    <details class="section">
       <summary>Поточна зміна</summary>
       <div id="personList" style="margin-top:8px"></div>
     </details>
-    <details class="section" open>
+    <details class="section">
       <summary>Готові палети</summary>
       <div class="section-body">
       <label for="filterNetwork">Мережа</label>
@@ -684,7 +685,9 @@
       <button id="locateReady" hidden></button>
       </div>
     </details>
-    <div class="section">
+    <details class="section">
+      <summary>Показники складу</summary>
+      <div class="section-body">
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <span class="section-header">Показники (К / С / З / Б)</span>
         <select id="kpiAisleFilter" style="width:auto; padding:3px 6px; font-size:11px;">
@@ -699,15 +702,6 @@
         <div class="kpi-box"><span>З (Зайняті)</span><strong id="kpiZ" style="color:#60a5fa">0</strong></div>
         <div class="kpi-box"><span>Б (Блок.)</span><strong id="kpiB" style="color:#f87171">0</strong></div>
       </div>
-      <label for="securityCamera">Затримайте курсор на камері для перегляду відео</label>
-      <div style="display:flex;gap:6px">
-        <select id="securityCamera" style="flex:1;min-width:0"><option value="">Усі камери (57)</option></select>
-        <button id="openStream" style="width:auto">Відео</button>
-        <button id="showSecurityCamera" style="width:auto">Перейти</button>
-      </div>
-    </div>
-
-    <div class="section">
       <div class="section-header">Телепорт за адресою (напр. A1-21-5)</div>
       <div class="grid-2">
         <div>
@@ -740,7 +734,19 @@
         </div>
       </div>
       <button id="btnTeleportParts">Телепорт за параметрами</button>
-    </div>
+      </div>
+    </details>
+    <details class="section">
+      <summary>Камери</summary>
+      <div class="section-body">
+        <label for="securityCamera">Затримайте курсор на камері для перегляду відео</label>
+        <div style="display:flex;gap:6px">
+          <select id="securityCamera" style="flex:1;min-width:0"><option value="">Усі камери (57)</option></select>
+          <button id="openStream" style="width:auto">Відео</button>
+          <button id="showSecurityCamera" style="width:auto">Перейти</button>
+        </div>
+      </div>
+    </details>
 
     <div class="section">
       <div class="section-header" id="filterHeading">Фільтри</div>
@@ -789,7 +795,7 @@
 
     </div>
     <div id="servicePage" hidden>
-    <details id="dataWarnings" hidden open style="color:#fcd34d;font-size:12px;margin:8px 0">
+    <details id="dataWarnings" hidden style="color:#fcd34d;font-size:12px;margin:8px 0">
       <summary style="cursor:pointer"></summary>
       <div style="white-space:pre-line;max-height:145px;overflow:auto;overflow-wrap:anywhere"></div>
     </details>

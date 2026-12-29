@@ -26,6 +26,13 @@ function createPersonLayer({ THREE, getScene, resolvePlace, aisleCenter, crossZ,
   };
   const visible = document.getElementById('showPersons');
   const list = document.getElementById('personList');
+  // Card heights change with task text, event labels and the collapsed panel.
+  const cardSizes = new ResizeObserver(() => {
+    if (list.childElementCount <= 3) return;
+    const first = list.children[0].getBoundingClientRect();
+    const third = list.children[2].getBoundingClientRect();
+    if (third.height) list.style.maxHeight = Math.ceil(third.bottom - first.top) + 'px';
+  });
   const templates = new Map();
   let people = [], group;
 
@@ -498,6 +505,7 @@ function createPersonLayer({ THREE, getScene, resolvePlace, aisleCenter, crossZ,
       group.visible = visible.checked;
     }
     people = [];
+    cardSizes.disconnect();
     list.replaceChildren();
     const slots = new Map();
     for (const record of records) {
@@ -569,6 +577,11 @@ function createPersonLayer({ THREE, getScene, resolvePlace, aisleCenter, crossZ,
         focus(person);
       };
       list.appendChild(button);
+    }
+    if (list.childElementCount > 3) {
+      for (let i = 0; i < 3; i++) cardSizes.observe(list.children[i]);
+    } else {
+      list.style.maxHeight = '';
     }
     checkEvents();
     if (!group && !pendingFrame && people.some(p => p.route)) {
