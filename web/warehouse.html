@@ -223,7 +223,7 @@
     }
 
     #panelPages { position:sticky; top:-14px; background:#13181f; padding:8px 0; z-index:2 }
-    #mainPage:not([hidden]), #analysisPage:not([hidden]) { display:flex; flex-direction:column; gap:10px }
+    #side-panel > div:not([hidden]) { display:flex; flex-direction:column; gap:10px }
     #analysisPage { font-size:13px; line-height:1.45; overflow-wrap:anywhere }
     #analysisPage summary { color:#67d9ff; font-weight:600; cursor:pointer }
     #analysisPage form { margin-top:12px }
@@ -582,11 +582,13 @@
 
   <button id="panelToggle" aria-controls="side-panel" aria-expanded="true">Згорнути ›</button>
   <aside id="side-panel">
-    <nav id="panelPages" class="grid-2" aria-label="Сторінки панелі">
+    <nav id="panelPages" class="grid-3" aria-label="Сторінки панелі">
       <button class="primary" aria-controls="mainPage" aria-pressed="true">Основна</button>
       <button aria-controls="analysisPage" aria-pressed="false">Аналіз</button>
+      <button aria-controls="servicePage" aria-pressed="false">Службові</button>
     </nav>
     <div id="analysisPage" hidden>
+      <button id="openHistory">Історія палети · Камери</button>
       <details class="section">
         <summary>Аналіз оптимальності наборів</summary>
         <form id="worksForm">
@@ -627,6 +629,15 @@
            title="Відкрити інструкцію в новій вкладці">Інструкція ↗</a>
       </div>
       <label style="color:var(--text);font-size:13px">
+        <input type="checkbox" id="showCameras" checked style="width:auto"> Показувати камери · рожеві — зовнішні
+      </label>
+      <label style="color:var(--text);font-size:13px">
+        <input type="checkbox" id="showReady" checked style="width:auto"> Показувати готові палети
+      </label>
+      <label style="color:var(--text);font-size:13px">
+        <input id="filterStaff" type="checkbox" style="width:auto"> Лише комірки з працівниками
+      </label>
+      <label style="color:var(--text);font-size:13px">
         <input id="showPersons" type="checkbox" checked style="width:auto"> Працівники · <span id="personCount">0</span>
       </label>
       <div style="font-size:12px"><span style="color:#ff9861">■ Карщики</span>　<span style="color:#47e4b5">● Вантажники</span>　<span style="color:#bc95ff">◆ Комірники</span></div>
@@ -634,7 +645,6 @@
         <input id="animatePersons" type="checkbox" checked style="width:auto"> Анімація переміщення
       </label>
       <div id="personList"></div>
-      <label style="margin-top:8px"><input type="checkbox" id="showReady" checked style="width:auto"> Показувати готові палети</label>
       <label for="filterNetwork">Мережа</label>
       <select id="filterNetwork"><option value="">Усі мережі</option></select>
       <label for="filterDelivery" style="margin-top:8px">↳ № відвантаження · точний збіг</label>
@@ -670,7 +680,6 @@
         <button id="btnCamRamp" style="font-size:11px; padding:5px 4px;">Рампа / Ваги</button>
         <button id="btnCamTop" style="font-size:11px; padding:5px 4px;">Огляд зверху</button>
       </div>
-      <button id="openHistory">Історія палети · Камери</button>
       <button id="receivingView" style="color:#5eead4">Надходження · Z-1-1</button>
       <details id="receivingAddress" hidden>
         <summary style="cursor:pointer">Штрихкод комірки Z-1-1</summary>
@@ -687,9 +696,6 @@
       <div id="rampList" class="grid-2" style="grid-template-columns:repeat(2,minmax(0,1fr))" aria-label="Стан рамп"></div>
       <label style="font-size:12px">
         <input type="checkbox" id="showLeased" autocomplete="off" style="width:auto"> Показувати орендовані проїзди K, L, M і рампу №5
-      </label>
-      <label style="margin-top:8px;color:#fbbf24;font-size:12px">
-        <input type="checkbox" id="showCameras" checked style="width:auto"> Показувати камери · рожеві — зовнішні
       </label>
       <label for="securityCamera">Затримайте курсор на камері для перегляду відео</label>
       <div style="display:flex;gap:6px">
@@ -739,10 +745,6 @@
         <button id="legendTab" aria-pressed="false" aria-controls="statusLegend">Легенда</button>
         <button id="filterTab" class="primary" aria-pressed="true" aria-controls="cellFilters">Фільтри</button>
       </div>
-      <details id="dataWarnings" hidden open style="color:#fcd34d;font-size:12px;margin:8px 0">
-        <summary style="cursor:pointer"></summary>
-        <div style="white-space:pre-line;max-height:145px;overflow:auto;overflow-wrap:anywhere"></div>
-      </details>
       <div id="cellFilters">
         <label for="filterBarcode">Штрихкод · точний збіг</label>
         <input id="filterBarcode" type="search" autocomplete="off" placeholder="Введіть або відскануйте ШК">
@@ -760,9 +762,6 @@
           <input id="filterQty" aria-label="Кількість для порівняння" type="number" step="any" value="0" disabled>
         </div>
         <button id="filterNegative">Менше нуля</button>
-        <label style="display:flex;gap:7px;align-items:center;color:var(--text);font-size:12px">
-          <input id="filterStaff" type="checkbox" style="width:auto"> Лише комірки з працівниками
-        </label>
         <div id="filterCount" role="status" style="font-size:12px;color:#67d9ff"></div>
         <div class="grid-2">
           <button id="nextMatch" class="primary">До збігу</button>
@@ -782,6 +781,12 @@
       </div>
     </div>
 
+    </div>
+    <div id="servicePage" hidden>
+    <details id="dataWarnings" hidden open style="color:#fcd34d;font-size:12px;margin:8px 0">
+      <summary style="cursor:pointer"></summary>
+      <div style="white-space:pre-line;max-height:145px;overflow:auto;overflow-wrap:anywhere"></div>
+    </details>
     <div class="section" id="syncPanel">
       <div class="section-header">Синхронізація з API</div>
       <div id="syncStatus" role="status" style="font-size:12px;margin-bottom:8px">Для синхронізації відкрийте склад через сервер</div>
