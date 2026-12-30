@@ -4,17 +4,23 @@ import json
 import os
 import re
 import struct
+import sys
 from pathlib import Path
 
 from aiohttp import ClientSession, WSMsgType, web
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "server"))
+from disna_api import WarehouseAPI, load_env_file
+
+load_env_file(ROOT / ".env")
 SDK = Path(os.getenv("ANDROID_HOME") or Path(os.environ.get("LOCALAPPDATA", "")) / "Android/Sdk")
 ADB = SDK / "platform-tools" / "adb.exe"
 SERIAL = "emulator-5580"
 ORIGIN = "http://127.0.0.1:8765"
 PACKAGE = "ua.sat.tsd.warehouse"
 BUSY = web.AppKey("busy", asyncio.Lock)
+DIRECT = bool(os.getenv("DB_TEST_URL", "").strip())
 UPSTREAM = os.getenv("TSD_WAREHOUSE_ORIGIN", "").rstrip("/")
 
 
@@ -118,7 +124,62 @@ async def terminal(request):
         return ws
 
 
+class TestReports:
+    """Share a single read-only request across local tabs."""
+    def __init__(self):
+        self.api = WarehouseAPI()
+        self.lock = asyncio.Lock()
+        self.latest = None
+        self.next_poll = 0
+
+    async def read(self):
+        async with self.lock:
+            clock = asyncio.get_running_loop().time
+            if self.latest is None or clock() >= self.next_poll:
+                try:
+                    status, result = await asyncio.to_thread(self.api.handle, "report", {}, True)
+                    if status != 200:
+                        result = {"tsdSyncError": result["error"]}
+                except Exception:
+                    result = {"tsdSyncError": "Помилка отримання тестового звіту."}
+                self.latest = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+                self.next_poll = clock() + self.api.seconds
+            return self.latest, max(0, self.next_poll - clock())
+
+
+REPORTS = web.AppKey("test_reports", TestReports)
+
+
+async def stream_reports(ws, source):
+    previous = None
+    while not ws.closed:
+        payload, delay = await source.read()
+        if payload != previous:
+            await ws.send_str(payload)
+            previous = payload
+        if not source.api.seconds:
+            return
+        await asyncio.sleep(delay)
+
+
 async def reports(request):
+    if request.headers.get("Origin") != ORIGIN:
+        raise web.HTTPForbidden()
+    if not DIRECT:
+        return await relay_reports(request)
+    ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1024)
+    await ws.prepare(request)
+    task = asyncio.create_task(stream_reports(ws, request.app[REPORTS]))
+    try:
+        async for _ in ws:
+            break
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    return ws
+
+
+async def relay_reports(request):
     if not UPSTREAM or request.headers.get("Origin") != ORIGIN:
         raise web.HTTPForbidden()
     # Only the test channel is forwarded. No route to the production report or API.
@@ -150,7 +211,7 @@ async def asset(request):
                             headers={"Content-Security-Policy": "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'"},
                             content_type="text/html")
     if name in ("warehouse-config.js", "passport-images.js"):
-        return web.Response(text="window.livePassports=" + json.dumps(bool(UPSTREAM)) + ";",
+        return web.Response(text="window.livePassports=" + json.dumps(DIRECT or bool(UPSTREAM)) + ";",
                             content_type="application/javascript")
     if name == "data/cameras.txt":
         return web.Response(text="")
@@ -164,6 +225,7 @@ async def asset(request):
 def create_app():
     app = web.Application(middlewares=[local_only])
     app[BUSY] = asyncio.Lock()
+    app[REPORTS] = TestReports()
     app.router.add_get("/test/terminal", terminal)
     app.router.add_get("/test/ws/report", reports)
     app.router.add_get("/{name:.*}", asset)
@@ -171,7 +233,7 @@ def create_app():
 
 
 if __name__ == "__main__":
-    if UPSTREAM and not re.fullmatch(r"https?://[\w.-]+(?::\d+)?", UPSTREAM):
+    if not DIRECT and UPSTREAM and not re.fullmatch(r"https?://[\w.-]+(?::\d+)?", UPSTREAM):
         raise SystemExit("TSD_WAREHOUSE_ORIGIN must be the warehouse origin without a path.")
     print(ORIGIN + "/test", flush=True)
     web.run_app(create_app(), host="127.0.0.1", port=8765, access_log=None)

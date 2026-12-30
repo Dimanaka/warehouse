@@ -16,9 +16,9 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 try:
-    from .disna_api import WarehouseAPI
+    from .disna_api import WarehouseAPI, load_env_file
 except ImportError:
-    from disna_api import WarehouseAPI
+    from disna_api import WarehouseAPI, load_env_file
 
 ROOT = Path(__file__).resolve().parent.parent
 TYPES = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp",
@@ -34,6 +34,7 @@ ASSET_FILES = {
     "js/persons-layer.js": ROOT / "web/js/persons-layer.js",
     "js/person-actions.js": ROOT / "web/js/person-actions.js",
     "js/ramps-layer.js": ROOT / "web/js/ramps-layer.js",
+    "js/upper-floors.js": ROOT / "web/js/upper-floors.js",
     "js/ready-layer.js": ROOT / "web/js/ready-layer.js",
     "js/receiving-layer.js": ROOT / "web/js/receiving-layer.js",
     "js/report-data.js": ROOT / "web/js/report-data.js",
@@ -45,28 +46,6 @@ ASSET_FILES = {
     "vendor/qrcode.js": ROOT / "web/vendor/qrcode.js",
     "data/cameras.txt": ROOT / "web/data/cameras.txt",
 }
-
-
-def load_env_file(path):
-    try:
-        lines = path.read_text(encoding="utf-8-sig").splitlines()
-    except OSError:
-        return
-    for line in lines:
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip()
-        if key.startswith("export "):
-            key = key[7:].strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-            value = value[1:-1]
-        elif " #" in value:
-            value = value.split(" #", 1)[0].rstrip()
-        if key and key not in os.environ:
-            os.environ[key] = value
 
 
 load_env_file(ROOT / ".env")

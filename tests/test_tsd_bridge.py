@@ -1,4 +1,6 @@
 import unittest
+import asyncio
+import json
 from unittest.mock import AsyncMock, patch
 
 from aiohttp.test_utils import AioHTTPTestCase
@@ -22,10 +24,26 @@ class Commands(unittest.TestCase):
                 bridge.command(cmd, (540,960))
 
     def test_wrong_device(self):
-        import asyncio
         with patch.object(bridge, "adb", AsyncMock(return_value=b"other")):
             with self.assertRaises(RuntimeError):
                 asyncio.run(bridge.check_device())
+
+
+class TestSync(unittest.IsolatedAsyncioTestCase):
+    async def test_test_only_and_shared_poll(self):
+        source = bridge.TestReports()
+        source.api.seconds = 10
+        with patch.object(source.api, "handle", side_effect=[
+            (200, {"cells": []}), (502, {"error": "offline"}), (200, {"cells": [1]})
+        ]) as handle:
+            first, second = await asyncio.gather(source.read(), source.read())
+            self.assertEqual(first[0], second[0])
+            handle.assert_called_once_with("report", {}, True)
+            source.next_poll = 0
+            self.assertEqual(json.loads((await source.read())[0]), {"tsdSyncError": "offline"})
+            source.next_poll = 0
+            self.assertEqual(json.loads((await source.read())[0]), {"cells": [1]})
+            self.assertTrue(all(c.args == ("report", {}, True) for c in handle.call_args_list))
 
 
 class Access(AioHTTPTestCase):
@@ -41,3 +59,13 @@ class Access(AioHTTPTestCase):
                 headers["Origin"] = origin
             response = await self.client.get("/test/terminal", headers=headers)
             self.assertEqual(response.status, 403)
+
+    async def test_report_socket(self):
+        headers = {"Host":"127.0.0.1:8765", "Origin":bridge.ORIGIN}
+        api = self.app[bridge.REPORTS].api
+        with patch.object(bridge, "DIRECT", True), patch.object(
+            api, "handle", return_value=(200, {"cells": []})
+        ) as handle:
+            async with self.client.ws_connect("/test/ws/report", headers=headers) as ws:
+                self.assertEqual(await ws.receive_json(timeout=2), {"cells":[]})
+                handle.assert_called_once_with("report", {}, True)

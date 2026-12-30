@@ -639,6 +639,19 @@
       </div>
       <div id="rampList" class="grid-2" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:8px" aria-label="Стан рамп"></div>
     </details>
+    <div class="section" id="floorControls">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <strong>Поверхи</strong><small>Праве крило · склад №1</small>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px">
+        <label><input id="floor1" type="checkbox" checked autocomplete="off" style="width:auto"> 1-й</label>
+        <label style="color:#39d4ca"><input id="floor2" type="checkbox" autocomplete="off" style="width:auto"> 2-й</label>
+        <label style="color:#b7a2ff"><input id="floor3" type="checkbox" autocomplete="off" style="width:auto"> 3-й</label>
+        <button data-floor-view="1">Огляд 1</button>
+        <button data-floor-view="2">Огляд 2</button>
+        <button data-floor-view="3">Огляд 3</button>
+      </div>
+    </div>
     <div class="section">
       <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap">
         <label style="color:var(--text);font-size:13px">
@@ -821,6 +834,7 @@
   </aside>
 
   <script src="./passport-images.js"></script>
+  <script src="./js/upper-floors.js"></script>
   <script src="./js/ramps-layer.js"></script>
   <script src="./vendor/qrcode.js"></script>
   <script src="./js/packing-layer.js"></script>
@@ -1340,6 +1354,26 @@
         return { id, x, z, dx, dz, y, exterior, zone, direction };
       });
 
+      const floors = upperWing(wingDividerX, axis1Z+5*PLAN.spanZ, CONFIG.levels*CONFIG.cellH+1.8);
+      const ground = document.getElementById('floor1');
+      for (const plan of floors) {
+        plan.toggle = document.getElementById('floor'+plan.floor);
+        for (const cam of plan.cameras)
+          cameraSelect.add(new Option(cam.id+' · '+cam.zone,cam.id));
+      }
+      const allCameras = securityCameras.concat(...floors.map(f=>f.cameras));
+      const visibleCameras = () => (ground.checked ? securityCameras : [])
+        .concat(...floors.filter(f=>f.toggle.checked).map(f=>f.cameras));
+      const floorInputs = [ground,...floors.map(f=>f.toggle)];
+      let refreshFloors = () => redrawPlans();
+      for (const input of floorInputs) input.onchange = () => {
+        if (!floorInputs.some(el=>el.checked)) {
+          input.checked=true;
+          showToast('Залиште видимим хоча б один поверх');
+        }
+        refreshFloors();
+      };
+      if (!hasThree) document.querySelectorAll('[data-floor-view]').forEach(button=>button.hidden=true);
       const showCameras = document.getElementById('showCameras');
       const preview = document.getElementById('cameraPreview');
       let cameraLayer, hoverId = null, previewTimer;
@@ -1359,9 +1393,17 @@
         hoverId = id;
         previewTimer = setTimeout(() => {
           const url = cameraStreams(id);
-          if (!url) return;
+          if (!url && !allCameras.some(cam=>cam.floor && cam.id===id)) return;
           const title = document.createElement('strong');
           title.textContent = id;
+          if (!url) {
+            title.textContent += ' · відео не налаштовано';
+            preview.append(title);
+            preview.hidden=false;
+            preview.style.left=Math.max(6,Math.min(innerWidth-preview.offsetWidth-6,x+16))+'px';
+            preview.style.top=Math.max(6,y-preview.offsetHeight-6)+'px';
+            return;
+          }
           const frame = document.createElement('iframe');
           frame.title = 'Трансляція ' + id;
           frame.allow = 'autoplay';
@@ -1395,8 +1437,8 @@
         closePreview();
         if (!id) return showToast('Виберіть камеру зі списку');
         const url = cameraStreams(id);
-        if (!url) return showToast('Немає параметрів для ' + id);
         cameraSelect.value = id;
+        if (!url) return showToast('Немає параметрів для ' + id);
         if (document.pointerLockElement) document.exitPointerLock();
         window.open(url, '_blank', 'noopener,noreferrer');
         drawMinimap();
@@ -1405,10 +1447,13 @@
       document.getElementById('openStream').addEventListener('click', () => openStream(cameraSelect.value));
 
       function locateSecurityCamera() {
-        const cam = securityCameras.find(c => c.id === cameraSelect.value);
+        const cam = allCameras.find(c => c.id === cameraSelect.value);
         if (cam && camera) {
+          const plan = floors.find(f=>f.floor===cam.floor);
+          (plan?.toggle || ground).checked = true;
+          refreshFloors();
           const { x, y, z, dx, dz } = cam;
-          setCameraLook(x + dx * 0.45, y, z + dz * 0.45, x + dx * 12, 1.5, z + dz * 12);
+          setCameraLook(x + dx * 0.45, y, z + dz * 0.45, x + dx * 12, (plan?.y || 0)+1.5, z + dz * 12);
         }
         if (fallbackCtx) drawPlanOnCanvas(fallbackCtx, fallbackCanvas.width, fallbackCanvas.height, true);
         drawMinimap();
@@ -2416,6 +2461,7 @@
 
       function setCameraLook(posX, posY, posZ, lookX, lookY, lookZ) {
         if (!hasThree || !camera) return;
+        if (posY < floors[0].y && !ground.checked) ground.click();
         endNetworkOverview();
         camera.position.set(posX, posY, posZ);
         const tmpCam = camera.clone();
@@ -2677,10 +2723,29 @@
 
         }
 
+        if (!ground.checked) {
+          ctx.fillStyle='#0b1016';
+          ctx.fillRect(0,0,w,h);
+          ctx.canvas.cellMarkers=[];
+        }
+        for (const plan of floors) {
+          if (!plan.toggle.checked) continue;
+          const {X,Z,walls,width,length,color}=plan;
+          ctx.fillStyle='#24384b';
+          ctx.fillRect(mapX(X(length)),mapZ(Z(0)),length*scale,width*scale);
+          ctx.strokeStyle=color;
+          ctx.lineWidth=1;
+          ctx.beginPath();
+          for(const [a,b,c,d] of walls) {
+            ctx.moveTo(mapX(X(b)),mapZ(Z(a)));
+            ctx.lineTo(mapX(X(d)),mapZ(Z(c)));
+          }
+          ctx.stroke();
+        }
         // Стрілка показує напрямок об’єктива.
         ctx.canvas.cameraMarkers = [];
         const selected = cameraSelect.value;
-        for (const cam of showCameras.checked ? securityCameras : []) {
+        for (const cam of showCameras.checked ? visibleCameras() : []) {
           const active = cam.id === selected;
           const size = active ? 8 : detailed ? 5 : 3;
           ctx.save();
@@ -2696,11 +2761,11 @@
           ctx.lineWidth = 2;
           ctx.strokeStyle = '#111827';
           ctx.stroke();
-          ctx.fillStyle = active ? '#ffffff' : cam.exterior ? '#f472b6' : '#fbbf24';
+          ctx.fillStyle = active ? '#ffffff' : cam.floor ? floors[cam.floor-2].color : cam.exterior ? '#f472b6' : '#fbbf24';
           ctx.fill();
           ctx.restore();
         }
-        const focus = showCameras.checked && securityCameras.find(c => c.id === selected);
+        const focus = showCameras.checked && visibleCameras().find(c => c.id === selected);
         if (focus) {
           ctx.save();
           const px = Math.max(24, Math.min(w - 24, mapX(focus.x)));
@@ -2715,8 +2780,10 @@
           ctx.restore();
         }
 
-        readyLayer.draw(ctx,mapX,mapZ);
-        staff.draw(ctx, mapX, mapZ, detailed);
+        if (ground.checked) {
+          readyLayer.draw(ctx,mapX,mapZ);
+          staff.draw(ctx, mapX, mapZ, detailed);
+        }
 
         // Позиція камери
         if (camera) {
@@ -2759,7 +2826,7 @@
 
       function enableMapPreview(canvas) {
         canvas.addEventListener('mousemove', e => {
-          const pallet = readyLayer.marker(e) || receiving.marker(e);
+          const pallet = ground.checked && (readyLayer.marker(e) || receiving.marker(e));
           hoverCamera(pallet ? null : markerAt(e),e.clientX,e.clientY);
           hoverPallet(pallet || null);
         });
@@ -2768,7 +2835,7 @@
       }
 
       function clickMapMarker(event) {
-        const pallet = readyLayer.marker(event) || receiving.marker(event);
+        const pallet = ground.checked && (readyLayer.marker(event) || receiving.marker(event));
         if (pallet) {
           openPallet(pallet, event.clientX, event.clientY);
           return true;
@@ -2806,6 +2873,15 @@
           const wz = ((e.clientY-rect.top)/rect.height-.5)*minimapCanvas.height/scale;
           if (Math.abs(wx)>outerMaxX || Math.abs(wz)>outerMaxZ) return;
           if (hasThree && camera) {
+            const upper = floors.filter(f=>f.toggle.checked && wx>=f.X(f.length) && wx<=f.X(0)
+              && wz>=f.Z(0) && wz<=f.Z(f.width) && camera.position.y>=f.y).at(-1);
+            if (upper) {
+              const eye = upper.y+CONFIG.eyeHeight+.03;
+              if (collidesFn?.(new THREE.Vector3(wx,eye,wz))) return showToast('Виберіть точку далі від стіни');
+              setCameraLook(wx,eye,wz,wx+(wx<upper.X(upper.length/2)?1:-1),eye,wz);
+              return drawMinimap();
+            }
+            if (!ground.checked) return;
             if (collidesFn && collidesFn(new THREE.Vector3(wx, CONFIG.eyeHeight, wz))) {
               let bestX = wx, bestDist = Infinity;
               for (const a of AISLES) {
@@ -2857,7 +2933,7 @@
         return sign;
       }
 
-      function createBannerMesh(text, bgHex = '#1e293b', fgHex = '#f8fafc', wWorld = 4.2, hWorld = 1.2) {
+      function createBannerMesh(text, bgHex = '#1e293b', fgHex = '#f8fafc', wWorld = 4.2, hWorld = 1.2, fontSize = 74) {
         const canvas = document.createElement('canvas');
         canvas.width = 512;
         canvas.height = 144;
@@ -2868,7 +2944,7 @@
         ctx.lineWidth = 6;
         ctx.strokeRect(3, 3, 506, 138);
         ctx.fillStyle = fgHex;
-        ctx.font = 'bold 74px sans-serif';
+        ctx.font = 'bold '+fontSize+'px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(text, 256, 76, 480);
@@ -2914,18 +2990,25 @@
         const outsidePaint = new THREE.MeshBasicMaterial({ color: 0xf472b6 });
         const graphite = new THREE.MeshBasicMaterial({ color: 0x111827 });
         const support = new THREE.BoxGeometry(0.04, 1, 0.04);
-        for (const { id, x, y, z, dx, dz, exterior } of securityCameras) {
+        for (const plan of floors) {
+          plan.mesh = buildWing(THREE,plan,createBannerMesh);
+          plan.devices = new THREE.Group();
+          plan.paint = new THREE.MeshBasicMaterial({color:plan.color});
+        }
+        for (const { id, x, y, z, dx, dz, exterior, floor } of allCameras) {
+          const plan = floors.find(f=>f.floor===floor);
+          const devices = plan?.devices || cameraLayer;
           const unit = new THREE.Group();
           unit.name = id;
           unit.userData.cameraId = id;
           unit.position.set(x, y, z);
-          unit.lookAt(x + dx * 12, 1.5, z + dz * 12);
-          unit.add(new THREE.Mesh(housing, exterior ? outsidePaint : amber));
+          unit.lookAt(x + dx * 12, (plan?.y || 0)+1.5, z + dz * 12);
+          unit.add(new THREE.Mesh(housing, plan?.paint || (exterior ? outsidePaint : amber)));
           const objective = new THREE.Mesh(lens, graphite);
           objective.rotation.x = Math.PI / 2;
           objective.position.z = 0.31;
           unit.add(objective);
-          cameraLayer.add(unit);
+          devices.add(unit);
           const rod = new THREE.Mesh(support, graphite);
           if (exterior) {
             const onSide = id === 'VK08' || id === 'VK07';
@@ -2936,16 +3019,28 @@
             rod.position.copy(unit.position).lerp(mount, 0.5);
             rod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), mount.sub(unit.position).normalize());
           } else {
-            rod.scale.y = wallH - y;
-            rod.position.set(x, (wallH + y) / 2, z);
+            const ceiling = plan ? plan.y+plan.rise-.2 : wallH;
+            rod.scale.y = ceiling - y;
+            rod.position.set(x, (ceiling + y) / 2, z);
           }
-          cameraLayer.add(rod);
-          const tag = createBannerMesh(id, exterior ? '#f472b6' : '#fbbf24', '#111827', 1.1, 0.34);
+          devices.add(rod);
+          const tag = createBannerMesh(id, plan?.color || (exterior ? '#f472b6' : '#fbbf24'), '#111827', 1.1, 0.34, plan ? 109 : 74);
           tag.userData.cameraId = id;
           rod.userData.cameraId = id;
           tag.position.set(x, y + 0.52, z);
           tag.rotation.y = Math.atan2(dx, dz);
-          cameraLayer.add(tag);
+          devices.add(tag);
+          if (plan) {
+            const label=tag.clone();
+            label.rotation.set(-Math.PI/2,0,0);
+            label.position.y = y+.69;
+            label.scale.set(1.38,1.55,1);
+            // Рознести сусідні підписи, не зміщуючи самі камери.
+            const offsets = {VK114:.28,VK115:-.28,VK129:.28,VK130:-.28,VK137:.42,VK138:-.42};
+            label.position.x += offsets[id] || 0;
+            label.traverse(o=>o.userData.cameraId=id);
+            devices.add(label);
+          }
         }
 
         // Основна підлога складу
@@ -3582,7 +3677,8 @@
             new THREE.Vector3(pos.x + r, pos.y + 0.15, pos.z + r)
           );
           const intersects = ob => box.intersectsBox(ob);
-          return obstacles.some(intersects) || (showLeased.checked ? leasedObstacles : closedObstacles).some(intersects) || Boolean(blockingCell(pos));
+          if (floors.some(f=>f.toggle.checked && f.bounds.some(intersects))) return true;
+          return ground.checked && (obstacles.some(intersects) || (showLeased.checked ? leasedObstacles : closedObstacles).some(intersects) || Boolean(blockingCell(pos)));
         }
         collidesFn = collides;
 
@@ -3690,11 +3786,46 @@
 
         const raycaster = new THREE.Raycaster();
         const centerNDC = new THREE.Vector2(0, 0);
+        scene.children.filter(node=>node.isLight).forEach(light=>light.layers.enable(1));
+        for (const f of floors) {
+          f.mesh.traverse(node=>node.layers.set(1));
+          f.devices.traverse(node=>node.layers.set(1));
+        }
+        refreshFloors = () => {
+          closePreview();
+          camera.layers.set(1);
+          if (ground.checked) camera.layers.enable(0);
+          raycaster.layers.mask = camera.layers.mask;
+          for (const f of floors) {
+            if (f.toggle.checked) {
+              scene.add(f.mesh);
+              cameraLayer.add(f.devices);
+            } else {
+              scene.remove(f.mesh);
+              cameraLayer.remove(f.devices);
+            }
+          }
+          redrawPlans();
+        };
+        for (const button of document.querySelectorAll('[data-floor-view]')) {
+          button.onclick = () => {
+            const n=Number(button.dataset.floorView);
+            floorInputs.forEach((el,i)=>el.checked=i===n-1);
+            refreshFloors();
+            if (n===1) return showTopView();
+            const f=floors[n-2], x=f.X(f.length/2), z=f.Z(f.width/2);
+            const distance=Math.max(f.width+2,(f.length+3)/camera.aspect)/(2*Math.tan(camera.fov*Math.PI/360));
+            setCameraLook(x,f.y+f.rise+distance,z+.01,x,f.y,z);
+            drawMinimap();
+          };
+        }
+        refreshFloors();
         // The local test workstation supplies the controller. Regular deployments have none.
         if (location.pathname === '/test' && window.setupWarehouseTsd) {
           const scanner = new THREE.Raycaster();
           scanner.far = 5;
           function scanTarget() {
+            if (!ground.checked) return null;
             camera.updateMatrixWorld();
             scanner.setFromCamera(centerNDC, camera);
             const cellHit = scanner.intersectObject(cellsMesh, false)[0];
@@ -3723,6 +3854,7 @@
           window.setupWarehouseTsd({
             canvas:renderer.domElement, scanTarget, keys,
             enter() {
+              if (!ground.checked) ground.click();
               if (hideCells.checked) hideCells.click();
               if (!document.body.classList.contains('panel-closed')) panelToggle.click();
               resetCamera();
@@ -3789,7 +3921,12 @@
             `X: ${camera.position.x.toFixed(1)}, Y: ${camera.position.y.toFixed(1)}, Z: ${camera.position.z.toFixed(1)}`;
 
           const zoneEl = document.getElementById('camZone');
-          if (outside(camera.position.x, camera.position.z)) {
+          const level = floors.filter(f => f.toggle.checked &&
+            camera.position.y >= f.y &&
+            camera.position.x >= f.X(f.length) && camera.position.x <= f.X(0) &&
+            camera.position.z >= f.Z(0) && camera.position.z <= f.Z(f.width)).at(-1);
+          if (level) zoneEl.textContent = 'Склад №1 · '+level.floor+' поверх';
+          else if (outside(camera.position.x, camera.position.z)) {
             zoneEl.textContent = 'Зовні складу';
           } else if (camera.position.x < wingDividerX) {
             zoneEl.textContent = camera.position.z > crossNorthZ ? 'Рампа / Ваги (G–M)' : 'Стелажі G–M';

@@ -114,7 +114,12 @@ async function startWarehouseSync({codes,dockCount,revision,commit}) {
     socket.onopen = () => display('З’єднання із сервером оновлень встановлено');
     socket.onmessage = event => {
       try {
-        applyPayload(JSON.parse(event.data));
+        const payload = JSON.parse(event.data);
+        if (isTestMode && typeof payload?.tsdSyncError === 'string') {
+          display(payload.tsdSyncError, true);
+          return;
+        }
+        applyPayload(payload);
       } catch (error) {
         display(error.message, true);
       }
