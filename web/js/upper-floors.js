@@ -449,3 +449,20 @@ function buildServerRoom(box,tube) {
   for(let i=0;i<5;i++)box(.395+i*.028,.94,.014,.395,.006,.809,steel);
   tube(.115,.13,.04,.115,.13,3.28,.043);
 }
+
+
+// Only the corridor directly in front of the lift, never the adjacent stairs or WC.
+function liftLanding(plans,visible,pos) {
+  return plans.find(p=>{
+    const {lift,X,Z,y}=p;
+    const front=Z(lift.u-lift.w/2);
+    return visible[p.floor-1].checked && pos.y>=y+.5 && pos.y<=y+2.9 &&
+      Math.abs(pos.x-X(lift.v))<=lift.d/2 && pos.z>=front-3 && pos.z<front;
+  });
+}
+
+function liftDestination(plan,eyeHeight) {
+  const {X,Z,y,lift}=plan;
+  const front=Z(lift.u-lift.w/2);
+  return {x:X(lift.v),y:y+eyeHeight+.03,z:front-2.25,front};
+}

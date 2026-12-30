@@ -154,3 +154,24 @@ test('VK129 faces the rack from the opposite corner of room 2.1',()=>{
   const aim=new THREE.Vector3(cam.dx,-Math.tan(cam.pitchDown),cam.dz);
   assert.ok(aim.angleTo(rack.sub(new THREE.Vector3(cam.x,cam.y,cam.z)))<.25);
 });
+
+test('Lift arrives in the clear corridor and is unavailable behind walls or on hidden floors',()=>{
+  const {liftLanding,liftDestination}=new Function(src+';return {liftLanding,liftDestination}')();
+  const plans=upperWing(0,3,9.5,[1,2,3]);
+  const visible=plans.map(p=>p.toggle={checked:true});
+  for (const p of plans) buildWing(THREE,p,()=>new THREE.Group());
+  for(const p of plans) {
+    const pos=liftDestination(p,1.7);
+    const {x,y,z}=pos;
+    assert.equal(liftLanding(plans,visible,pos),p);
+    assert.equal(hitsVisibleSlab(plans,pos,1.7),false);
+    const box=new THREE.Box3(new THREE.Vector3(x-.35,y-1.7,z-.35),
+      new THREE.Vector3(x+.35,y+.15,z+.35));
+    assert.ok(!plans.some(f=>f.bounds.some(w=>box.intersectsBox(w))));
+    assert.equal(liftLanding(plans,visible,{x:p.X(32.75),y,z}),undefined);
+    assert.equal(liftLanding(plans,visible,{x,y,z:p.Z(p.lift.u)}),undefined);
+    p.toggle.checked=false;
+    assert.equal(liftLanding(plans,visible,pos),undefined);
+    p.toggle.checked=true;
+  }
+});

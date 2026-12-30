@@ -346,6 +346,16 @@
       line-height: 1;
     }
 
+    #liftPanel {
+      position:fixed; left:calc(var(--scene-width, 100vw) / 2); transform:translateX(-50%);
+      bottom:18%; z-index:24; padding:12px 16px; text-align:center;
+      background:#101b29f5; border:1px solid #53677b; border-radius:14px;
+      box-shadow:0 8px 25px #0006; color:#e6f1fa; font-size:14px;
+    }
+    #liftPanel div {display:flex; gap:8px; margin:9px 0}
+    #liftPanel button {flex:1; min-width:48px; font-size:17px; padding:8px}
+    #liftPanel button:disabled {background:#70e5ce; color:#102435; opacity:1; cursor:default}
+    #liftPanel small {color:#b4c8da}
     #toast {
       position: fixed;
       top: 14px;
@@ -534,6 +544,15 @@
   <div id="overviewAisles" aria-label="Проїзди в огляді мережі"></div>
   <div id="crosshair"></div>
   <div id="toast"></div>
+  <section id="liftPanel" hidden aria-label="Ліфт">
+    <strong aria-live="polite"></strong>
+    <div>
+      <button type="button" aria-label="Перший поверх">1</button>
+      <button type="button" aria-label="Другий поверх">2</button>
+      <button type="button" aria-label="Третій поверх">3</button>
+    </div>
+    <small>Оберіть поверх або натисніть 1–3</small>
+  </section>
 
   <div id="hud-top">
     <div><strong>W / ↑</strong> — рух за курсором або прицілом, <strong>S / ↓</strong> — назад. Ведіть мишу вгору або вниз для зміни висоти. <strong>A / D</strong> — убік, <strong>E / Space</strong> — підйом, <strong>Q</strong> — спуск, <strong>Shift</strong> — прискорення. Клік по сцені вмикає огляд мишею, <strong>Esc</strong> повертає курсор.</div>
@@ -633,7 +652,7 @@
         <button id="btnCamRamp">Рампа / Ваги</button>
         <button id="wingFacade">Фасад складу №1</button>
         <button id="wingStairs">Сходи</button>
-        <button id="wingLift">Шахта ліфта</button>
+        <button id="wingLift">Ліфт · телепорт</button>
         <button id="outsideRamps">Огляд рамп ззовні</button>
       </div>
       <button id="receivingView" style="width:100%;margin-top:6px;color:#5eead4">Надходження · Z-1-1</button>
@@ -3892,12 +3911,46 @@
           setCameraLook(f.X(26),4.2,f.Z(12)+distance,f.X(17),7.8,f.Z(11));
           drawMinimap();
         };
-        document.getElementById('wingLift').onclick=()=>{
-          showWing();
-          const f=floors[0];
-          setCameraLook(f.X(f.lift.v),f.y+CONFIG.eyeHeight+.03,f.Z(6.85),
-            f.X(f.lift.v),f.y+1.47,f.Z(9));
+        const landings=[core,...floors];
+        const liftPanel=document.getElementById('liftPanel');
+        const liftButtons=liftPanel.querySelectorAll('button');
+        let currentLanding;
+        function updateLiftPanel() {
+          const landing=liftLanding(landings,floorInputs,camera.position);
+          if (landing===currentLanding) return;
+          currentLanding=landing;
+          liftPanel.hidden=!landing;
+          if (!landing) return;
+          liftPanel.querySelector('strong').textContent='Ліфт · '+landing.floor+' поверх';
+          liftButtons.forEach((button,i)=>button.disabled=i+1===landing.floor);
+        }
+        function travelTo(plan) {
+          keys.clear();
+          if (!floorInputs[plan.floor-1].checked) {
+            floorInputs[plan.floor-1].checked=true;
+            refreshFloors();
+          }
+          const {x,y,z,front}=liftDestination(plan,CONFIG.eyeHeight);
+          setCameraLook(x,y,z,x,plan.y+1.47,front);
+          updateLiftPanel();
           drawMinimap();
+        }
+        liftButtons.forEach((button,i)=>button.onclick=()=>travelTo(landings[i]));
+        window.addEventListener('keydown',event=>{
+          if (liftPanel.hidden || event.ctrlKey || event.altKey || event.metaKey ||
+              event.target.closest('input,textarea,select,[contenteditable]') ||
+              document.querySelector('dialog[open]')) return;
+          const match=/^(?:Digit|Numpad)([123])$/.exec(event.code);
+          if (!match) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          const i=Number(match[1])-1;
+          if (!event.repeat && !liftButtons[i].disabled) travelTo(landings[i]);
+        },true);
+        document.getElementById('wingLift').onclick=()=>{
+          const current=landings.filter(p=>floorInputs[p.floor-1].checked && camera.position.y>=p.y &&
+            camera.position.y<p.y+p.rise).at(-1);
+          travelTo(current || landings.findLast(p=>floorInputs[p.floor-1].checked));
         };
         document.getElementById('wingStairs').onclick=()=>{
           showWing();
@@ -4075,6 +4128,7 @@
           updateProductLabels();
           scene.background=ground.checked && camera.position.z>floors[0].Z(12.4) &&
             camera.position.x<wingDividerX && camera.position.y<wallH*2 ? skyMap : darkBackground;
+          updateLiftPanel();
           if (ground.checked) core.updateDoors(camera.position,dt);
           for (const f of floors) if (f.toggle.checked) f.updateDoors(camera.position,dt);
           renderer.render(scene, camera);
