@@ -3690,6 +3690,48 @@
 
         const raycaster = new THREE.Raycaster();
         const centerNDC = new THREE.Vector2(0, 0);
+        // The local test workstation supplies the controller. Regular deployments have none.
+        if (location.pathname === '/test' && window.setupWarehouseTsd) {
+          const scanner = new THREE.Raycaster();
+          scanner.far = 5;
+          function scanTarget() {
+            camera.updateMatrixWorld();
+            scanner.setFromCamera(centerNDC, camera);
+            const cellHit = scanner.intersectObject(cellsMesh, false)[0];
+            const cell = cellHit && visibleCells[cellHit.instanceId];
+            let distance = cellHit?.distance ?? Infinity;
+            let cargo;
+            if (readyLayer.hits(scanner) || receiving.hits(scanner) || staff.hitsCargo(scanner)) {
+              for (const {object, distance:d} of scanner.intersectObjects(scene.children,true)) {
+                if (d >= distance) break;
+                const owner = object.userData.ready || receiving.owner(object) || staff.cargoOwner(object);
+                if (owner) { distance = d; cargo = owner; break; }
+              }
+            }
+            if (!Number.isFinite(distance)) return null;
+            const point = new THREE.Vector3();
+            const blocked = box => scanner.ray.intersectBox(box,point) &&
+              point.distanceTo(scanner.ray.origin) + .01 < distance;
+            if (obstacles.some(blocked) || (showLeased.checked ? leasedObstacles : closedObstacles).some(blocked)) return null;
+            if (cargo) return {
+              name:cargo.name, code:cargo.palletBarcode || cargo.barcode || cargo.item?.barcode,
+              goods:cargo.pallet || []
+            };
+            return {name:cell.code, code:cell.addressBarcode, goods:cell.goods?.length ? cell.goods :
+              (cell.barcode ? [{sku:cell.sku,barcode:cell.barcode}] : [])};
+          }
+          window.setupWarehouseTsd({
+            canvas:renderer.domElement, scanTarget, keys,
+            enter() {
+              if (hideCells.checked) hideCells.click();
+              if (!document.body.classList.contains('panel-closed')) panelToggle.click();
+              resetCamera();
+            },
+            leave() {
+              if (document.body.classList.contains('panel-closed')) panelToggle.click();
+            }
+          });
+        }
         const forward = new THREE.Vector3();
         const right = new THREE.Vector3();
         const delta = new THREE.Vector3();
