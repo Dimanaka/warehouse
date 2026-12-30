@@ -63,3 +63,31 @@ test('No slab crosses the lift shaft', () => {
     assert.equal(ray.intersectObject(mesh,false).length,0);
   }
 });
+
+test('Handrails follow every flight and keep the turning landings clear', () => {
+  for (const plan of upperWing(0,3,9.5)) {
+    const group=buildWing(THREE,plan,()=>new THREE.Group());
+    const rails=group.getObjectByName('Stair handrails');
+    const matrix=new THREE.Matrix4();
+    let sloping=0;
+    for(let i=0;i<rails.count;i++) {
+      rails.getMatrixAt(i,matrix);
+      const axis=new THREE.Vector3().setFromMatrixColumn(matrix,1);
+      if(Math.abs(axis.z)>1) {
+        assert.ok(Math.abs(axis.y)>1.7);
+        sloping++;
+      }
+      const u=matrix.elements[14]-plan.Z(0);
+      assert.ok(u>=7.4 && u<=10.76);
+    }
+    assert.equal(sloping,plan.stairs.length*(plan.floor===2?4:2)*2);
+  }
+});
+
+test('Partition returns connect at the storeroom corners', () => {
+  const [second,third]=upperWing(0,3,9.5);
+  for(const [plan,u,v] of [[second,4.4,6.9],[second,6.15,28.55],[third,6.15,26]]) {
+    assert.ok(plan.walls.some(([a,b,c,d])=>a===u && c===u && b<=v && d>=v));
+    assert.ok(plan.walls.some(([a,b,c,d])=>b===v && d===v && a<=u && c>=u));
+  }
+});

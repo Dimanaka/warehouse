@@ -27,11 +27,18 @@ function upperWing(xL, z6, base) {
     });
     const walls = [];
     // Horizontal and vertical partitions with door openings.
+    // Keep both jambs tied into the adjoining walls. Clear width excludes the two 7 cm returns.
     function run(vertical, line, start, end, openings) {
-      for (const stop of [...openings,end]) {
+      const wallTo = stop => {
         if (stop>start) walls.push(vertical ? [line,start,line,stop] : [start,line,stop,line]);
-        start=stop+1;
+      };
+      for (const opening of openings) {
+        const span=Math.min(1.44,end-start-.16);
+        const left=Math.max(start+.08,Math.min(opening+.5-span/2,end-span-.08));
+        wallTo(left);
+        start=left+span;
       }
+      wallTo(end);
     }
     const H=(v,a,b,...gaps)=>run(false,v,a,b,gaps);
     const V=(u,a,b,...gaps)=>run(true,u,a,b,gaps);
@@ -42,20 +49,20 @@ function upperWing(xL, z6, base) {
     }
     V(4.4,30,34.2); V(6.15,30,31.3,30.1); H(30,4.4,6.15);
     if (floor===2) {
-      V(6.15,2.9,13.1,4.7,11.6);
+      V(6.15,2.9,4.6); V(6.15,4.6,11.5,4.95); V(6.15,11.5,13.1,11.8);
       V(7.7,2.9,11.6,3.2,10.1); H(11.6,7.7,12);
       H(6.9,0,6.15); H(13.1,0,9.35);
-      for (const v of [0,7]) {
-        V(4.4,v,v+4.6,v+1.65); H(v+4.6,4.4,6.15); H(v+1.5,4.4,6.15);
+      for (const v of [0,6.9]) {
+        V(4.4,v,v+1.5); V(4.4,v+1.5,v+4.6,v+1.9); H(v+4.6,4.4,6.15); H(v+1.5,4.4,6.15);
       }
       V(9.35,13.1,25.95,14.1,21,24.1);
       H(23.45,0,9.35); H(25.95,6.15,9.35);
-      V(6.15,25.95,30,28.75); H(28.75,0,6.15);
+      V(6.15,25.95,28.55); V(6.15,28.55,30,28.75); H(28.55,0,6.15);
     } else {
       V(2.7,0,2.9,1.7); H(2.9,0,2.7);
-      H(5.1,6.15,9.6); V(6.15,4,5.1);
+      H(5.1,6.15,9.6); V(6.15,2.9,5.1,3.1);
       V(9.6,5.1,26,24.8); H(11.3,0,9.6);
-      H(26.6,0,6.15); H(26,6.15,9.6); V(6.15,26.6,30,27);
+      H(26.6,0,6.15); H(26,6.15,9.6); V(6.15,26,30,27.25);
     }
     return {floor,y,rise,stairs,lift,cameras,walls,X,Z,width,length, bounds:[], color:floor===2?'#39d4ca':'#b7a2ff'};
   });
@@ -92,11 +99,20 @@ function buildWing(THREE, plan, banner) {
     const u=(a+c)/2,v=(b+d)/2,w=c-a+.14,l=d-b+.14;
     const outer = (a===c && (a===0||a===12)) || (b===d && (b===0||b===length));
     box(u,v,w,l,rise-.26,0,ground?0x151f2d:outer?0x8394a9:0xafbecb,true);
-    box(u,v,w+.02,l+.02,.055,rise-.26,outer?0x99a3ae:0xe2edf6);
+    box(u,v,w+.02,l+.02,.06,rise-.26,outer?0x99a3ae:0xe2edf6);
     box(u,v,w+.02,l+.02,.12,.15,0x33475d);
   }
   if (!ground) for(const v of [11.4,22.8,32.8]) for(const u of [0,6,12])
     box(u,u===6 && v===32.8 ? 33.93 : v,.4,.4,rise-.2,0,0x708497,true);
+  const rails=[];
+  function tube(u1,v1,h1,u2,v2,h2,radius) {
+    const from=new THREE.Vector3(X(v1),y+h1,Z(u1));
+    const to=new THREE.Vector3(X(v2),y+h2,Z(u2));
+    const direction=to.clone().sub(from);
+    const size=new THREE.Vector3(radius,direction.length(),radius);
+    const angle=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
+    rails.push(new THREE.Matrix4().compose(from.lerp(to,.5),angle,size));
+  }
   // Each landing meets the previous flight at its exact elevation.
   if (!ground) for (const v of stairs) {
     const flights=floor===2?4:2, height=floor===2?y:rise;
@@ -110,6 +126,16 @@ function buildWing(THREE, plan, banner) {
         box(u,mid,tread,1.31,.182,top-.2,0x83898d);
         box(u,mid,tread-.012,1.31,.018,top-.018,0xd5d8d8);
         box(u+(reverse?1:-1)*(tread/2-.024),mid,.034,1.31,.008,top,0x485260);
+      }
+      // Twin sloping rails follow the inside edges. Keep the turning landings clear.
+      const edge=v+(reverse ? .065 : -.065);
+      const run=t=>reverse?10.76-3.36*t:7.4+3.36*t;
+      for(const [h,r] of [[.98,.035],[.51,.018]])
+        tube(run(0),edge,start+h,run(1),edge,start+climb+h,r);
+      for(let k=0;k<=6;k++) {
+        const t=.022+.956*k/6;
+        const base=start+Math.ceil(t*count)*climb/count;
+        tube(run(t),edge,base-.03,run(t),edge,start+climb*t+.98,.022);
       }
       if(!reverse || f<flights-1)
         box(reverse?6.8:11.34,v,reverse?1.2:1.16,2.72,.17,start+climb-.17,0xbfc5ca);
@@ -158,7 +184,7 @@ function buildWing(THREE, plan, banner) {
       windowUnit(v,12.29,1.62-h/2,d,h);
     }
   } else {
-    for (const v of [7.25,17.3,27.55]) {
+    for (const v of [7.25,17.3,22.6]) {
       box(11.94,v,.43,.43,rise-.2,0,0x868988,true);
       box(11.94,v,.58,.58,.25,rise-.46,0x939593);
       box(11.94,v,.52,.52,.2,0,0x646869);
@@ -177,6 +203,13 @@ function buildWing(THREE, plan, banner) {
     cubes.setColorAt(i,new THREE.Color(paint));
   });
   group.add(cubes,display);
+  if (rails.length) {
+    const rail=new THREE.InstancedMesh(new THREE.CylinderGeometry(1,1,1,10),
+      new THREE.MeshStandardMaterial({color:0x434e5b,roughness:.42,metalness:.24}),rails.length);
+    rail.name='Stair handrails';
+    rails.forEach((matrix,i)=>rail.setMatrixAt(i,matrix));
+    group.add(rail);
+  }
   if (ground) return group;
   const name=banner(floor+' ПОВЕРХ  ·  СКЛАД №1','#192c41',color,6,1.12);
   name.rotation.x=-Math.PI/2;
