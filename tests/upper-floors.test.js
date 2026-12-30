@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const THREE = require('../web/vendor/three.min.js');
 const src = fs.readFileSync(path.join(__dirname,'../web/js/upper-floors.js'),'utf8');
-const {upperWing,buildWing,stairHeight} = new Function(src+';return {upperWing,buildWing,stairHeight}')();
+const {upperWing,buildWing,stairHeight,hitsVisibleSlab} =
+  new Function(src+';return {upperWing,buildWing,stairHeight,hitsVisibleSlab}')();
 
 test('Right wing above docks, separate camera numbers for each plan', () => {
   const plans=upperWing(0,3,9.5);
@@ -45,11 +46,53 @@ test('Both stairwells link all three levels in both directions', () => {
       for(const [x,z] of descending ? route.reverse() : route) {
         y=stairHeight(plans,x,z,y);
         assert.notEqual(y,null);
+        assert.equal(hitsVisibleSlab(plans,{x,y:y+1.73,z},1.7),false);
         const body=new THREE.Box3(new THREE.Vector3(x-.35,y+.03,z-.35),
           new THREE.Vector3(x+.35,y+1.85,z+.35));
         assert.ok(!plans.some(p=>p.bounds.some(b=>body.intersectsBox(b))),[x,y,z].join());
       }
       assert.ok(Math.abs(y-(descending ? 0 : 13.1))<.001);
+    }
+  }
+});
+
+test('Both landing doors lead sideways to the hall on each floor',()=>{
+  for (const p of upperWing(0,3,9.5,[1,2,3])) {
+    const mesh=buildWing(THREE,p,()=>new THREE.Group()).children[0];
+    const initial=mesh.instanceMatrix.array.slice();
+    for(const edge of [2.9,31.3]) {
+      const door=p.doors.find(d=>!d.vertical && d.line===edge && d.center>6.15);
+      assert.ok(door && door.width>1.2);
+      const z=p.Z(door.center);
+      for(let i=-8;i<=8;i++) {
+        const x=p.X(edge+i*.1);
+        const body=new THREE.Box3(new THREE.Vector3(x-.35,p.y+.03,z-.35),
+          new THREE.Vector3(x+.35,p.y+1.88,z+.35));
+        assert.ok(!p.bounds.some(b=>body.intersectsBox(b)),[p.floor,edge,i].join());
+      }
+      p.updateDoors({x:p.X(edge),y:p.y+1.73,z});
+      assert.ok(mesh.instanceMatrix.array.some((n,i)=>initial[i]!==n));
+      p.updateDoors({x:100,y:0,z});
+      assert.deepEqual(mesh.instanceMatrix.array,initial);
+    }
+  }
+});
+
+test('Visible slabs stop both ascent and descent, independently of the other floor',()=>{
+  const plans=upperWing(0,3,9.5);
+  for(const p of plans) {
+    p.toggle={checked:false};
+    buildWing(THREE,p,()=>new THREE.Group());
+    assert.ok(Math.abs(p.lift.u+p.lift.w/2+.13-p.width)<1e-8);
+    assert.ok(Math.abs(p.lift.v+p.lift.d/2+.13-31.3)<1e-8);
+  }
+  for(const p of plans) {
+    for(const offset of [-.32,1.65]) {
+      const pos={x:p.X(17),y:p.y+offset,z:p.Z(5)};
+      p.toggle.checked=true;
+      assert.equal(hitsVisibleSlab(plans,pos,1.7),true);
+      p.toggle.checked=false;
+      assert.equal(hitsVisibleSlab(plans,pos,1.7),false);
     }
   }
 });

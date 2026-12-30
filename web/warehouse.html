@@ -3176,11 +3176,8 @@
         addWall(westFaceX, crossSouthZ, wingDividerX + 0.15, outerMaxZ);
 
         // Open stairwells at both ends of the ramp hall, sharing the upper grid.
-        const core = {...floors[0], floor:1,y:0,rise:wallH,bounds:obstacles,
-          walls:[[6.15,0,6.15,.63],[6.15,2.27,6.15,2.9],[6.15,2.9,12,2.9],
-            [6.15,31.3,12,31.3],[6.15,31.3,6.15,31.93],[6.15,33.57,6.15,34.2],
-            [12,0,12,3.35],[9.25,3.35,12,3.35],[9.25,2.9,9.25,3.35],[9.2,27.75,12,27.75],
-            [6.15,34.2,12,34.2]]};
+        const [core] = upperWing(wingDividerX,axis1Z+5*PLAN.spanZ,wallH,[1]);
+        core.bounds=obstacles;
         scene.add(buildWing(THREE,core,createBannerMesh));
         const paving=document.createElement('canvas');
         paving.width=paving.height=512;
@@ -3195,10 +3192,23 @@
         const stone=new THREE.CanvasTexture(paving);
         stone.wrapS=stone.wrapT=THREE.RepeatWrapping;
         stone.repeat.set(12,9);
-        const yard=new THREE.Mesh(new THREE.PlaneGeometry(60,45),new THREE.MeshLambertMaterial({map:stone}));
-        yard.rotation.x=-Math.PI/2;
-        yard.position.set(-24,.004,dockOuterZ+22.5);
-        scene.add(yard);
+        // Бруківка огинає кут крила F–A. Обидві ділянки мають спільну сітку швів.
+        const yardMaterial = new THREE.MeshLambertMaterial({map:stone});
+        const yardLeft = -54, yardRight = 6, yardEnd = dockOuterZ + 45;
+        function pave(x1, z1, x2, z2) {
+          const geometry = new THREE.PlaneGeometry(x2-x1, z2-z1);
+          const uv = geometry.attributes.uv;
+          for (let i=0; i<uv.count; i++) {
+            uv.setXY(i, (x1-yardLeft+uv.getX(i)*(x2-x1))/(yardRight-yardLeft),
+              (yardEnd-z2+uv.getY(i)*(z2-z1))/(yardEnd-dockOuterZ));
+          }
+          const yard = new THREE.Mesh(geometry, yardMaterial);
+          yard.rotation.x = -Math.PI/2;
+          yard.position.set((x1+x2)/2,.004,(z1+z2)/2);
+          scene.add(yard);
+        }
+        pave(yardLeft, dockOuterZ, westFaceX, outerMaxZ);
+        pave(yardLeft, outerMaxZ, yardRight, yardEnd);
 
 
         // Підрахунок точної кількості існуючих комірок
@@ -3741,6 +3751,7 @@
             new THREE.Vector3(pos.x + r, pos.y + 0.15, pos.z + r)
           );
           const intersects = ob => box.intersectsBox(ob);
+          if (hitsVisibleSlab(floors,pos,CONFIG.eyeHeight)) return true;
           if (floors.some(f=>f.toggle.checked && f.bounds.some(intersects))) return true;
           return ground.checked && (obstacles.some(intersects) || (showLeased.checked ? leasedObstacles : closedObstacles).some(intersects) || Boolean(blockingCell(pos)));
         }
@@ -3884,7 +3895,7 @@
         document.getElementById('wingLift').onclick=()=>{
           showWing();
           const f=floors[0];
-          setCameraLook(f.X(f.lift.v),f.y+CONFIG.eyeHeight+.03,f.Z(6.61),
+          setCameraLook(f.X(f.lift.v),f.y+CONFIG.eyeHeight+.03,f.Z(6.85),
             f.X(f.lift.v),f.y+1.47,f.Z(9));
           drawMinimap();
         };
@@ -4064,6 +4075,8 @@
           updateProductLabels();
           scene.background=ground.checked && camera.position.z>floors[0].Z(12.4) &&
             camera.position.x<wingDividerX && camera.position.y<wallH*2 ? skyMap : darkBackground;
+          if (ground.checked) core.updateDoors(camera.position,dt);
+          for (const f of floors) if (f.toggle.checked) f.updateDoors(camera.position,dt);
           renderer.render(scene, camera);
         }
 

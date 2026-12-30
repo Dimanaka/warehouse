@@ -1,7 +1,7 @@
 // СВС, аркуш 3. u від осі 6 до 8, v від Л до Є (край сходів за Ж).
 // Координати в метрах, крок Л–К–И нормалізований до сітки першого поверху.
-function upperWing(xL, z6, base) {
-  const width = 12, length = 34.2, rise = 3.6;
+function upperWing(xL, z6, base, levels=[2,3]) {
+  const width = 12, length = 34.2;
   const X = v => xL-v, Z = u => z6+u;
   // Номер, центр знака на плані, орієнтир для приблизного напрямку огляду.
   const positions = [
@@ -17,15 +17,19 @@ function upperWing(xL, z6, base) {
     [139,6.5,26.55,8,30],[140,11.15,28.1,10,21]
   ];
   const stairs = [1.45,32.75];
-  const lift = {u:10.25,v:29.65,w:2.4,d:2.3};
-  return [2,3].map(floor => {
-    const y = base + (floor-2)*rise;
-    const cameras = positions.filter(([n]) => (n<127) === (floor===2)).map(([n,u,v,a,b]) => {
+  const lift = {w:2.4,d:2.3};
+  // Wall half-width 70 mm, shaft panel half-width 60 mm.
+  lift.u=width-.13-lift.w/2;
+  lift.v=31.3-.13-lift.d/2;
+  return levels.map(floor => {
+    const rise=floor===1 ? base : 3.6;
+    const y=floor===1 ? 0 : base + (floor-2)*rise;
+    const cameras = positions.filter(([n]) => floor!==1 && (n<127) === (floor===2)).map(([n,u,v,a,b]) => {
       const norm = Math.hypot(a-u,b-v);
       return {id:'VK'+n, floor, x:X(v), z:Z(u), y:y+2.75,
         dx:(v-b)/norm, dz:(a-u)/norm, zone:floor+' поверх · Склад №1'};
     });
-    const walls = [];
+    const walls = [], doors = [], toilets = [];
     // Horizontal and vertical partitions with door openings.
     // Keep both jambs tied into the adjoining walls. Clear width excludes the two 7 cm returns.
     function run(vertical, line, start, end, openings) {
@@ -36,35 +40,46 @@ function upperWing(xL, z6, base) {
         const span=Math.min(1.44,end-start-.16);
         const left=Math.max(start+.08,Math.min(opening+.5-span/2,end-span-.08));
         wallTo(left);
+        doors.push({vertical,line,center:left+span/2,width:span-.14});
         start=left+span;
       }
       wallTo(end);
     }
     const H=(v,a,b,...gaps)=>run(false,v,a,b,gaps);
     const V=(u,a,b,...gaps)=>run(true,u,a,b,gaps);
-    H(0,0,12); H(length,0,12); V(0,0,length); V(12,0,length);
-    for (const v of [0,31.3]) {
-      V(6.15,v,v+.63); V(6.15,v+2.27,v+2.9);
-      H(v ? v : 2.9,6.15,12);
+    // Stair doors face the corridor at the short side of each landing.
+    for(const edge of [2.9,31.3]) H(edge,6.15,12,6.36);
+    V(6.15,0,2.9); V(6.15,31.3,length);
+    if (floor===1) {
+      H(length,6.15,12); V(12,0,3.35);
+      H(3.35,9.25,12); V(9.25,2.9,3.35); H(27.75,9.2,12);
+      H(0,4.4,6.15); H(2.9,4.4,6.15); V(4.4,0,2.9,1.52);
+      H(length,4.4,6.15); H(31.3,4.4,6.15); V(4.4,31.3,length,31.65);
+      toilets.push([0,2.9],[31.3,length]);
+    } else {
+      H(0,0,12); H(length,0,12); V(0,0,length); V(12,0,length);
+      V(4.4,30,34.2); V(6.15,30,31.3,30.1); H(30,4.4,6.15);
+      toilets.push([30,length]);
     }
-    V(4.4,30,34.2); V(6.15,30,31.3,30.1); H(30,4.4,6.15);
     if (floor===2) {
-      V(6.15,2.9,4.6); V(6.15,4.6,11.5,4.95); V(6.15,11.5,13.1,11.8);
+      V(6.15,2.9,4.6,3.2); V(6.15,4.6,11.5,4.95); V(6.15,11.5,13.1,11.8);
       V(7.7,2.9,11.6,3.2,10.1); H(11.6,7.7,12);
       H(6.9,0,6.15); H(13.1,0,9.35);
       for (const v of [0,6.9]) {
-        V(4.4,v,v+1.5); V(4.4,v+1.5,v+4.6,v+1.9); H(v+4.6,4.4,6.15); H(v+1.5,4.4,6.15);
+        V(4.4,v,v+1.5,v+.2); V(4.4,v+1.5,v+4.6,v+1.9);
+        H(v+4.6,4.4,6.15); H(v+1.5,4.4,6.15);
+        toilets.push([v,v+1.5],[v+1.5,v+4.6]);
       }
       V(9.35,13.1,25.95,14.1,21,24.1);
       H(23.45,0,9.35); H(25.95,6.15,9.35);
       V(6.15,25.95,28.55); V(6.15,28.55,30,28.75); H(28.55,0,6.15);
-    } else {
+    } else if (floor===3) {
       V(2.7,0,2.9,1.7); H(2.9,0,2.7);
       H(5.1,6.15,9.6); V(6.15,2.9,5.1,3.1);
       V(9.6,5.1,26,24.8); H(11.3,0,9.6);
       H(26.6,0,6.15); H(26,6.15,9.6); V(6.15,26,30,27.25);
     }
-    return {floor,y,rise,stairs,lift,cameras,walls,X,Z,width,length, bounds:[], color:floor===2?'#39d4ca':'#b7a2ff'};
+    return {floor,y,rise,stairs,lift,cameras,walls,doors,toilets,X,Z,width,length, bounds:[],slabs:[], color:floor===2?'#39d4ca':'#b7a2ff'};
   });
 }
 
@@ -89,10 +104,12 @@ function buildWing(THREE, plan, banner) {
     const inside=(u,v)=>holes.some(([a,b,c,d])=>u>a && u<c && v>b && v<d);
     for(let i=1;i<us.length;i++) for(let j=1;j<vs.length;j++) {
       const u=(us[i]+us[i-1])/2, v=(vs[j]+vs[j-1])/2;
-      if (!inside(u,v)) box(u,v,us[i]-us[i-1],vs[j]-vs[j-1],.2,-.2,0x52667a);
+      if (inside(u,v)) continue;
+      box(u,v,us[i]-us[i-1],vs[j]-vs[j-1],.2,-.2,0x52667a);
+      plan.slabs.push({minX:X(vs[j]),maxX:X(vs[j-1]),minZ:Z(us[i-1]),maxZ:Z(us[i])});
     }
-  for (let i=0;i<12;i++) for(let j=0;j<34;j++)
-    if (!holes.some(([a,b,c,d])=>i+1>a && i<c && j+1>b && j<d))
+    for (let i=0;i<12;i++) for(let j=0;j<34;j++)
+      if (!holes.some(([a,b,c,d])=>i+1>a && i<c && j+1>b && j<d))
       box(i+.5,j+.5,.986,.986,.012,0,(i+j)%2?0x52667a:0x54697e);
   }
   for (const [a,b,c,d] of walls) {
@@ -103,7 +120,66 @@ function buildWing(THREE, plan, banner) {
     box(u,v,w+.02,l+.02,.12,.15,0x33475d);
   }
   if (!ground) for(const v of [11.4,22.8,32.8]) for(const u of [0,6,12])
-    box(u,u===6 && v===32.8 ? 33.93 : v,.4,.4,rise-.2,0,0x708497,true);
+    box(u===6 && v===32.8 ? 6.15 : u,u===6 && v===32.8 ? 33.93 : v,
+      .4,.4,rise-.2,0,0x708497,true);
+  const leaves=[],displaySigns=[];
+  for(const door of plan.doors) {
+    const {vertical,line,center,width}=door;
+    const stair=!vertical && (line===2.9 || line===31.3) && center>6.15;
+    const wc=vertical && plan.toilets.some(([a,b])=>center>=a && center<=b);
+    const paint=stair?0x315a78:wc?0x387b79:0x576578;
+    const panel=(offset,w,h,bottom,depth,color,normal=0)=>{
+      const along=center+offset, across=line+normal;
+      box(vertical?across:along,vertical?along:across,vertical?depth:w,
+        vertical?w:depth,h,bottom,color);
+    };
+    for(const sign of [-1,1])
+      panel(sign*(width/2+.015),.085,2.24,0,.19,0x384453);
+    panel(0,width+.14,.10,2.19,.19,0x384453);
+    panel(0,width,rise-2.49,2.29,.14,ground?0x536477:0xafbecb);
+    const start=boxes.length;
+    for(const sign of [-1,1]) {
+      const offset=sign*width/4;
+      panel(offset,width/2-.012,2.17,.01,.054,paint);
+      for(const face of [-1,1]) {
+        panel(offset,width*.33,.54,1.29,.014,0xa6c7d4,.032*face);
+        panel(sign*.085,.035,.32,.89,.048,0xe3e8ed,.05*face);
+      }
+    }
+    leaves.push({start,end:boxes.length,vertical,width,x:X(vertical?center:line),z:Z(vertical?line:center)});
+    if(stair || wc) for(const face of [-1,1]) {
+      const sign=banner(stair?'СХОДИ':'WC','#203448','#ffffff',.65,.19);
+      sign.position.set(X(vertical?center:line)+(!vertical?face*.085:0),y+2.47,
+        Z(vertical?line:center)+(vertical?face*.085:0));
+      sign.rotation.y=vertical ? (face>0?0:Math.PI) : face*Math.PI/2;
+      displaySigns.push(sign);
+    }
+  }
+  const ceramics=[];
+  for(const [a,b] of plan.toilets) {
+    const len=b-a, mid=(a+b)/2;
+    // Tile, dado band, wall-mounted basin, mirror, tap and porcelain bowl.
+    box(5.275,mid,1.6,len-.14,.009,.014,0xb1c5ca);
+    for(let i=1;i<5;i++) box(4.475+i*.32,mid,.009,len-.14,.003,.023,0x83999f);
+    for(let v=a+.39;v<b-.08;v+=.32) box(5.275,v,1.6,.009,.003,.023,0x83999f);
+    const end=b>29 ? b-.08 : a+.08, dir=b>29?-1:1;
+    box(5.275,end,1.6,.035,1.36,0,0xd4e4e4);
+    box(5.275,end+dir*.023,1.6,.025,.12,1.23,0x347b84);
+    const bowl=4.86, sink=5.62;
+    box(bowl,end+dir*.13,.45,.20,.46,.41,0xe6eff5);
+    box(bowl,end+dir*.14,.075,.065,.02,.87,0x687d88);
+    box(bowl,end+dir*.43,.28,.37,.31,.025,0xd4dfe6);
+    ceramics.push([bowl,end+dir*.44,.35,.47,.24,.61,0xf3f6f7],
+      [bowl,end+dir*.44,.46,.32,.045,.44,0x8398a3]);
+    box(sink,end+dir*.11,.14,.14,.75,.03,0x82959e);
+    box(sink,end+dir*.25,.53,.43,.15,.74,0xe7f1f5);
+    ceramics.push([sink,end+dir*.27,.887,.42,.025,.29,0x91b4c0]);
+    box(sink,end+dir*.085,.035,.035,.18,.89,0x495765);
+    box(sink,end+dir*.15,.035,.16,.035,1.05,0x60717e);
+    box(sink,end+dir*.04,.58,.04,.76,1.19,0xe6f3f7);
+    box(sink,end+dir*.065,.51,.025,.69,1.225,0x779daa);
+    if(len>3.8) box(5.24,end+dir*.59,.045,1.12,1.67,.12,0x839caa);
+  }
   const rails=[];
   function tube(u1,v1,h1,u2,v2,h2,radius) {
     const from=new THREE.Vector3(X(v1),y+h1,Z(u1));
@@ -202,7 +278,38 @@ function buildWing(THREE, plan, banner) {
     cubes.setMatrixAt(i,new THREE.Matrix4().makeScale(size.x,size.y,size.z).setPosition(center));
     cubes.setColorAt(i,new THREE.Color(paint));
   });
-  group.add(cubes,display);
+  group.add(cubes,display,...displaySigns);
+  if (ceramics.length) {
+    const porcelain=new THREE.InstancedMesh(new THREE.SphereGeometry(.5,20,12),
+      new THREE.MeshStandardMaterial({roughness:.28}),ceramics.length);
+    ceramics.forEach(([u,v,h,w,t,d,color],i)=>{
+      porcelain.setMatrixAt(i,new THREE.Matrix4().makeScale(d,t,w).setPosition(X(v),y+h,Z(u)));
+      porcelain.setColorAt(i,new THREE.Color(color));
+    });
+    group.add(porcelain);
+  }
+  // The jambs stay visible. Retract both leaves while the user is in the doorway.
+  const doorMatrix=new THREE.Matrix4();
+  plan.updateDoors = (pos,dt=1)=>{
+    for (const door of leaves) {
+      const near=pos.y>=y && pos.y<y+2.6 && (pos.x-door.x)**2+(pos.z-door.z)**2<1.65**2;
+      const target=near?1:0;
+      if (target===(door.progress||0)) continue;
+      door.progress=THREE.MathUtils.clamp((door.progress||0)+(near?10:-5)*dt,0,1);
+      const factor=1-door.progress;
+      for(let i=door.start;i<door.end;i++) {
+        const {center,size}=boxes[i];
+        const axis=door.vertical?'x':'z';
+        const sign=Math.sign(center[axis]-door[axis]);
+        const jamb=door[axis]+sign*door.width/2;
+        doorMatrix.makeScale(size.x*(door.vertical?factor:1),size.y,size.z*(door.vertical?1:factor));
+        doorMatrix.setPosition(center);
+        doorMatrix.elements[door.vertical?12:14]=jamb+(center[axis]-jamb)*factor;
+        cubes.setMatrixAt(i,doorMatrix);
+      }
+      cubes.instanceMatrix.needsUpdate=true;
+    }
+  };
   if (rails.length) {
     const rail=new THREE.InstancedMesh(new THREE.CylinderGeometry(1,1,1,10),
       new THREE.MeshStandardMaterial({color:0x434e5b,roughness:.42,metalness:.24}),rails.length);
@@ -236,4 +343,13 @@ function stairHeight(plans,x,z,feet) {
     if (t===0 && Math.abs(feet-p.y)<.38) return p.y;
   }
   return null;
+}
+
+
+// Use the same rectangles as the rendered slabs. A point footprint allows the
+// last stair tread to meet the landing without catching the body on the edge.
+function hitsVisibleSlab(plans,pos,eyeHeight) {
+  return plans.some(p=>p.toggle.checked && pos.y-eyeHeight < p.y &&
+    pos.y+.15 > p.y-.2 && p.slabs.some(s=>pos.x>=s.minX && pos.x<=s.maxX &&
+      pos.z>=s.minZ && pos.z<=s.maxZ));
 }
