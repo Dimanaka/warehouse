@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const THREE = require('../web/vendor/three.min.js');
 const src = fs.readFileSync(path.join(__dirname,'../web/js/upper-floors.js'),'utf8');
-const {upperWing,buildWing} = new Function(src+';return {upperWing,buildWing}')();
+const {upperWing,buildWing,stairHeight} = new Function(src+';return {upperWing,buildWing,stairHeight}')();
 
 test('Right wing above docks, separate camera numbers for each plan', () => {
   const plans=upperWing(0,3,9.5);
@@ -20,5 +20,46 @@ test('Right wing above docks, separate camera numbers for each plan', () => {
       assert.ok(Math.abs(Math.hypot(c.dx,c.dz)-1)<1e-6);
       assert.ok(!plan.bounds.some(b=>b.containsPoint(new THREE.Vector3(c.x,c.y,c.z))),c.id);
     }
+  }
+});
+
+test('Both stairwells link all three levels in both directions', () => {
+  const plans=upperWing(0,3,9.5);
+  for(const p of plans) {
+    p.toggle={checked:true};
+    buildWing(THREE,p,()=>new THREE.Group());
+  }
+  const {X,Z,stairs}=plans[0];
+  for(const v of stairs) {
+    const route=[];
+    for (let flight=0;flight<6;flight++) {
+      const sign=flight%2 ? 1 : -1;
+      for(let j=0;j<=24;j++) {
+        const u=sign<0 ? 6.8+j*.18 : 11.12-j*.18;
+        route.push([X(v+sign*.68),Z(u)]);
+      }
+      if (flight<5) route.push([X(v),Z(sign<0 ? 11.12 : 6.8)]);
+    }
+    for(const descending of [false,true]) {
+      let y=descending ? 13.1 : 0;
+      for(const [x,z] of descending ? route.reverse() : route) {
+        y=stairHeight(plans,x,z,y);
+        assert.notEqual(y,null);
+        const body=new THREE.Box3(new THREE.Vector3(x-.35,y+.03,z-.35),
+          new THREE.Vector3(x+.35,y+1.85,z+.35));
+        assert.ok(!plans.some(p=>p.bounds.some(b=>body.intersectsBox(b))),[x,y,z].join());
+      }
+      assert.ok(Math.abs(y-(descending ? 0 : 13.1))<.001);
+    }
+  }
+});
+
+test('No slab crosses the lift shaft', () => {
+  for(const p of upperWing(0,3,9.5)) {
+    const mesh=buildWing(THREE,p,()=>new THREE.Group()).children[0];
+    mesh.updateMatrixWorld();
+    const ray=new THREE.Raycaster(new THREE.Vector3(p.X(p.lift.v),p.y+2,p.Z(p.lift.u)),
+      new THREE.Vector3(0,-1,0),0,3);
+    assert.equal(ray.intersectObject(mesh,false).length,0);
   }
 });

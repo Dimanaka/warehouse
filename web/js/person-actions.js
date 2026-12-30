@@ -338,6 +338,13 @@ function renderReportPage(doc, title, subtitle, data, employee = false) {
   add(main, 'h1', title);
   add(main, 'h2', subtitle);
   render(main, data);
+  if (doc.defaultView) {
+    const pdf = warehousePdfButton(doc,()=>({
+      title, parts:[...main.children].filter(el=>!el.matches('button,h1'))
+    }));
+    pdf.style.cssText='float:right;padding:9px 15px;border:0;border-radius:6px;background:#126550;color:white;cursor:pointer';
+    main.prepend(pdf);
+  }
 }
 
 function openDeliveryReport(number, point, details, toast) {

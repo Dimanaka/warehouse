@@ -125,7 +125,10 @@
     #cell-inspector[open] .inspector-toggle span:last-child,
     #cell-inspector:not([open]) .inspector-toggle span:first-child { display: none; }
     #cell-inspector summary::-webkit-details-marker { display: none; }
-    #cell-inspector.pallet-mode > :not(summary, #palletCodes),
+    .form-pdf { cursor:pointer; white-space:nowrap; color:#98f3db; border-color:#327c72; padding:6px 10px; }
+    #cell-inspector > .form-pdf, #worksResults > .form-pdf {width:100%;margin-top:8px}
+    .action-dialog header .form-pdf {width:auto;flex:none}
+    #cell-inspector.pallet-mode > :not(summary, #palletCodes, .form-pdf),
     #cell-inspector.pallet-mode :is(#inspCode, #inspStatusBadge),
     #cell-inspector:not(.pallet-mode) #palletHeading { display:none; }
     #cell-inspector.pallet-mode[open] { display:block; }
@@ -628,6 +631,9 @@
         <button id="btnCamTop">Огляд зверху</button>
         <button id="btnResetStart">На старт (рампи)</button>
         <button id="btnCamRamp">Рампа / Ваги</button>
+        <button id="wingFacade">Фасад складу №1</button>
+        <button id="wingStairs">Сходи</button>
+        <button id="wingLift">Шахта ліфта</button>
         <button id="outsideRamps">Огляд рамп ззовні</button>
       </div>
       <button id="receivingView" style="width:100%;margin-top:6px;color:#5eead4">Надходження · Z-1-1</button>
@@ -841,6 +847,7 @@
   <script src="./js/ready-layer.js"></script>
   <script src="./js/receiving-layer.js"></script>
   <script src="./js/persons-layer.js"></script>
+  <script src="./js/form-pdf.js"></script>
   <script src="./js/person-actions.js"></script>
   <script src="./js/report-data.js"></script>
   <script src="./js/sync-client.js"></script>
@@ -2264,7 +2271,9 @@
         const copy = doc.createElement('button');
         copy.textContent = 'Копіювати все';
         const contents = doc.importNode(palletPanel, true);
-        doc.body.append(copy, contents);
+        const pdf = warehousePdfButton(doc,()=>({title:doc.title,parts:[contents]}));
+        pdf.style.marginLeft='8px';
+        doc.body.append(copy, pdf, contents);
         copy.onclick = async () => {
           try {
             await tab.navigator.clipboard.writeText(contents.innerText);
@@ -2740,6 +2749,13 @@
             ctx.moveTo(mapX(X(b)),mapZ(Z(a)));
             ctx.lineTo(mapX(X(d)),mapZ(Z(c)));
           }
+          const lift=plan.lift;
+          ctx.rect(mapX(X(lift.v+lift.d/2)),mapZ(Z(lift.u-lift.w/2)),lift.d*scale,lift.w*scale);
+          for (const v of plan.stairs) for(let step=0;step<7;step++) {
+            const py=mapZ(Z(7.4+step*.55));
+            ctx.moveTo(mapX(X(v-1.29)),py);
+            ctx.lineTo(mapX(X(v+1.29)),py);
+          }
           ctx.stroke();
         }
         // Стрілка показує напрямок об’єктива.
@@ -2961,7 +2977,18 @@
       if (hasThree) {
         const container = document.getElementById('canvas-container');
         scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x0e1318);
+        const darkBackground = new THREE.Color(0x0e1318);
+        const sky = document.createElement('canvas');
+        sky.width=8; sky.height=256;
+        const skyCtx=sky.getContext('2d');
+        const daylight=skyCtx.createLinearGradient(0,0,0,256);
+        daylight.addColorStop(0,'#82a7c7');
+        daylight.addColorStop(.55,'#d9e3ea');
+        daylight.addColorStop(1,'#919dab');
+        skyCtx.fillStyle=daylight;
+        skyCtx.fillRect(0,0,8,256);
+        const skyMap=new THREE.CanvasTexture(sky);
+        scene.background = darkBackground;
         scene.fog = new THREE.Fog(0x0e1318, 35, 125);
 
         camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 220);
@@ -3101,12 +3128,12 @@
 
         addWall(outerMinX, outerMinZ, outerMaxX, outerMinZ + 0.5); // Задня стіна
         // Простінки між воротами. Самі прорізи закриваються за станом рамп.
-        let wallStart = outerMinX;
+        let wallStart = wingDividerX-27.75;
         for (const { x, width } of [...docks].reverse()) {
           addWall(wallStart, dockWallZ, x - width / 2, dockOuterZ);
           wallStart = x + width / 2;
         }
-        addWall(wallStart, dockWallZ, wingDividerX, dockOuterZ);
+        addWall(wallStart, dockWallZ, wingDividerX-3.35, dockOuterZ);
         ramps.build(THREE, scene, wallH, obstacles, leasedGroup, leasedObstacles);
         for (const dock of docks) {
           if (!dock.leased) continue;
@@ -3134,7 +3161,30 @@
         addWall(westFaceX, outerMinZ, wingDividerX + 0.15, crossNorthZ);
         addWall(westFaceX, crossSouthZ, wingDividerX + 0.15, outerMaxZ);
 
-        for (const [x1,z1,x2,z2] of annexes) addWall(x1,z1,x2,z2,annexHeight);
+        // Open stairwells at both ends of the ramp hall, sharing the upper grid.
+        const core = {...floors[0], floor:1,y:0,rise:wallH,bounds:obstacles,
+          walls:[[6.15,0,6.15,.9],[6.15,2,6.15,2.9],[6.15,2.9,12,2.9],
+            [6.15,31.3,12,31.3],[6.15,31.3,6.15,32.2],[6.15,33.3,6.15,34.2],
+            [12,0,12,3.35],[9.45,3.35,12,3.35],[9.45,27.75,12,27.75],
+            [6.15,34.2,12,34.2]]};
+        scene.add(buildWing(THREE,core,createBannerMesh));
+        const paving=document.createElement('canvas');
+        paving.width=paving.height=512;
+        const pavingCtx=paving.getContext('2d');
+        pavingCtx.fillStyle='#434d57';
+        pavingCtx.fillRect(0,0,512,512);
+        for(let row=0;row<32;row++) for(let col=-1;col<16;col++) {
+          const tone=88+Math.floor(6*Math.sin(row*143.72+col*79.51+row*col*3.6));
+          pavingCtx.fillStyle='rgb('+tone+','+(tone+7)+','+(tone+14)+')';
+          pavingCtx.fillRect(col*32+(row%2)*16,row*16,31,15);
+        }
+        const stone=new THREE.CanvasTexture(paving);
+        stone.wrapS=stone.wrapT=THREE.RepeatWrapping;
+        stone.repeat.set(12,9);
+        const yard=new THREE.Mesh(new THREE.PlaneGeometry(60,45),new THREE.MeshLambertMaterial({map:stone}));
+        yard.rotation.x=-Math.PI/2;
+        yard.position.set(-24,.004,dockOuterZ+22.5);
+        scene.add(yard);
 
 
         // Підрахунок точної кількості існуючих комірок
@@ -3807,6 +3857,31 @@
           }
           redrawPlans();
         };
+        function showWing() {
+          floorInputs.forEach(el=>el.checked=true);
+          refreshFloors();
+        }
+        document.getElementById('wingFacade').onclick=()=>{
+          showWing();
+          const f=floors[0], distance=Math.max(23,28/camera.aspect);
+          setCameraLook(f.X(26),4.2,f.Z(12)+distance,f.X(17),7.8,f.Z(11));
+          drawMinimap();
+        };
+        document.getElementById('wingLift').onclick=()=>{
+          showWing();
+          const f=floors[0];
+          setCameraLook(f.X(f.lift.v),f.y+CONFIG.eyeHeight+.03,f.Z(6.61),
+            f.X(f.lift.v),f.y+1.47,f.Z(9));
+          drawMinimap();
+        };
+        document.getElementById('wingStairs').onclick=()=>{
+          showWing();
+          const f=floors[0];
+          setCameraLook(f.X(32.07),f.y+CONFIG.eyeHeight+.03,f.Z(6.68),
+            f.X(32.07),f.y+1.35,f.Z(9.5));
+          drawMinimap();
+          showToast('Сходи прямо · ліфт поруч у коридорі');
+        };
         for (const button of document.querySelectorAll('[data-floor-view]')) {
           button.onclick = () => {
             const n=Number(button.dataset.floorView);
@@ -3907,12 +3982,27 @@
             const steps = Math.max(1, Math.ceil(delta.length() / 0.3));
             delta.multiplyScalar(1 / steps);
             for (let i = 0; i < steps; i++) {
+              const pos=camera.position;
+              const before = !lift ? stairHeight(floors,pos.x,pos.z,pos.y-CONFIG.eyeHeight-.03) : null;
               for (const axis of ['x', 'z', 'y']) {
+                if (axis==='y' && before!==null) continue;
                 if (!delta[axis]) continue;
                 const previous = camera.position[axis];
                 camera.position[axis] += delta[axis];
                 if (axis === 'y') camera.position.y = Math.max(0.6, Math.min(Math.max(60,previous), camera.position.y));
-                if (collides(camera.position)) camera.position[axis] = previous;
+                const oldY=pos.y;
+                if (!lift && axis!=='y') {
+                  const level=stairHeight(floors,pos.x,pos.z,pos.y-CONFIG.eyeHeight-.03);
+                  if (level!==null) pos.y=level+CONFIG.eyeHeight+.03;
+                  else if (before!==null && pos.z>=floors[0].Z(7.4)) {
+                    pos[axis]=previous;
+                    continue;
+                  }
+                }
+                if (collides(camera.position)) {
+                  camera.position[axis] = previous;
+                  if (axis!=='y') pos.y=oldY;
+                }
               }
             }
           }
@@ -3958,6 +4048,8 @@
           }
 
           updateProductLabels();
+          scene.background=ground.checked && camera.position.z>floors[0].Z(12.4) &&
+            camera.position.x<wingDividerX && camera.position.y<wallH*2 ? skyMap : darkBackground;
           renderer.render(scene, camera);
         }
 
@@ -4066,6 +4158,7 @@
         }
       };
 
+      installWarehousePdf();
       applyJsonData({cells:[]});
       if (window.livePassports) startWarehouseSync({
         codes:cellMeta.map(m=>m.code), dockCount:docks.length,

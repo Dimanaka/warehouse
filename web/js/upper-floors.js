@@ -16,6 +16,8 @@ function upperWing(xL, z6, base) {
     [136,9.1,25.6,4,21],[137,.62,26.1,4,21],[138,.45,27.15,3,32],
     [139,6.5,26.55,8,30],[140,11.15,28.1,10,21]
   ];
+  const stairs = [1.45,32.75];
+  const lift = {u:10.25,v:29.65,w:2.4,d:2.3};
   return [2,3].map(floor => {
     const y = base + (floor-2)*rise;
     const cameras = positions.filter(([n]) => (n<127) === (floor===2)).map(([n,u,v,a,b]) => {
@@ -35,7 +37,7 @@ function upperWing(xL, z6, base) {
     const V=(u,a,b,...gaps)=>run(true,u,a,b,gaps);
     H(0,0,12); H(length,0,12); V(0,0,length); V(12,0,length);
     for (const v of [0,31.3]) {
-      V(6.15,v,v+2.9, v+.9);
+      V(6.15,v,v+.63); V(6.15,v+2.27,v+2.9);
       H(v ? v : 2.9,6.15,12);
     }
     V(4.4,30,34.2); V(6.15,30,31.3,30.1); H(30,4.4,6.15);
@@ -55,7 +57,7 @@ function upperWing(xL, z6, base) {
       V(9.6,5.1,26,24.8); H(11.3,0,9.6);
       H(26.6,0,6.15); H(26,6.15,9.6); V(6.15,26.6,30,27);
     }
-    return {floor,y,rise,cameras,walls,X,Z,width,length, bounds:[], color:floor===2?'#39d4ca':'#b7a2ff'};
+    return {floor,y,rise,stairs,lift,cameras,walls,X,Z,width,length, bounds:[], color:floor===2?'#39d4ca':'#b7a2ff'};
   });
 }
 
@@ -69,34 +71,136 @@ function buildWing(THREE, plan, banner) {
     boxes.push({center,size,paint});
     if (solid) bounds.push(new THREE.Box3().setFromCenterAndSize(center,size));
   }
-  box(6,length/2,width+.24,length+.24,.2,-.2,0x445365);
+  const {stairs,lift}=plan;
+  const ground = floor===1;
+  // Break the slab into rectangles at the actual edges of each vertical opening.
+  if (!ground) {
+    const holes = stairs.map(v=>[7.4,v-1.36,11.92,v+1.36]);
+    holes.push([lift.u-lift.w/2,lift.v-lift.d/2,lift.u+lift.w/2,lift.v+lift.d/2]);
+    const edges = k=>[...new Set([0,k?length:width,...holes.flatMap(h=>[h[k],h[k+2]])])].sort((a,b)=>a-b);
+    const us=edges(0), vs=edges(1);
+    const inside=(u,v)=>holes.some(([a,b,c,d])=>u>a && u<c && v>b && v<d);
+    for(let i=1;i<us.length;i++) for(let j=1;j<vs.length;j++) {
+      const u=(us[i]+us[i-1])/2, v=(vs[j]+vs[j-1])/2;
+      if (!inside(u,v)) box(u,v,us[i]-us[i-1],vs[j]-vs[j-1],.2,-.2,0x52667a);
+    }
   for (let i=0;i<12;i++) for(let j=0;j<34;j++)
-    box(i+.5,j+.5,.986,.986,.012,0,(i+j)%2?0x52667a:0x54697e);
+    if (!holes.some(([a,b,c,d])=>i+1>a && i<c && j+1>b && j<d))
+      box(i+.5,j+.5,.986,.986,.012,0,(i+j)%2?0x52667a:0x54697e);
+  }
   for (const [a,b,c,d] of walls) {
     const u=(a+c)/2,v=(b+d)/2,w=c-a+.14,l=d-b+.14;
     const outer = (a===c && (a===0||a===12)) || (b===d && (b===0||b===length));
-    box(u,v,w,l,rise-.26,0,outer?0x8394a9:0xafbecb,true);
-    box(u,v,w+.02,l+.02,.055,rise-.26,outer?color:0xe2edf6);
+    box(u,v,w,l,rise-.26,0,ground?0x151f2d:outer?0x8394a9:0xafbecb,true);
+    box(u,v,w+.02,l+.02,.055,rise-.26,outer?0x99a3ae:0xe2edf6);
     box(u,v,w+.02,l+.02,.12,.15,0x33475d);
   }
-  for(const v of [11.4,22.8,32.8]) for(const u of [0,6,12])
-    box(u,v,.4,.4,rise-.2,0,0x708497,true);
-  for (const v of [1.45,32.75]) {
-    box(6.8,v,1.15,2.65,.04,0,0x94a3b8);
-    for(let i=0;i<12;i++) for(const side of [-1,1])
-      box(7.55+i*.31,v+side*.65,.31,1.15,.11,.065*(side>0?i:11-i),0xc3d0db);
-    box(9.3,v,.085,3.9,.08,1.15,color);
-    for(let i=0;i<5;i++)box(7.5+i*.9,v,.06,.06,1.15,0,0x334155);
+  if (!ground) for(const v of [11.4,22.8,32.8]) for(const u of [0,6,12])
+    box(u,u===6 && v===32.8 ? 33.93 : v,.4,.4,rise-.2,0,0x708497,true);
+  // Each landing meets the previous flight at its exact elevation.
+  if (!ground) for (const v of stairs) {
+    const flights=floor===2?4:2, height=floor===2?y:rise;
+    const climb=height/flights, count=Math.ceil(climb/.18), tread=3.36/count;
+    for(let f=0;f<flights;f++) {
+      const reverse=f%2===1, start=-height+f*climb;
+      for(let i=0;i<count;i++) {
+        const u=7.4+(reverse?count-i-.5:i+.5)*tread;
+        const top=start+(i+1)*climb/count;
+        const mid=v+(reverse ? .68 : -.68);
+        box(u,mid,tread,1.31,.182,top-.2,0x83898d);
+        box(u,mid,tread-.012,1.31,.018,top-.018,0xd5d8d8);
+        box(u+(reverse?1:-1)*(tread/2-.024),mid,.034,1.31,.008,top,0x485260);
+      }
+      if(!reverse || f<flights-1)
+        box(reverse?6.8:11.34,v,reverse?1.2:1.16,2.72,.17,start+climb-.17,0xbfc5ca);
+    }
+  }
+
+  // The lift enclosure continues through both slabs. Doors face the hall.
+  const {u,v,w,d}=lift;
+  const metal=0x566472;
+  for(const side of [-1,1]) {
+    box(u,v+side*d/2,w+.12,.12,rise,0,metal,true);
+    box(u,v+side*1.02,.12,.15,rise,0,0x2b3744);
+    box(u-w/2,v+side*.48,.09,.945,2.32,0,0x9da9b4,true);
+    box(u-w/2,v+side*1.055,.17,.19,2.45,0,metal,true);
+  }
+  box(u+w/2,v,.12,d,rise,0,metal,true);
+  box(u-w/2,v,.15,d,rise-2.32,2.32,metal,true);
+  box(u-w/2-.09,v,.035,.64,.29,2.43,0x111d29);
+  const display=banner('ЛІФТ  '+floor,'#111d29','#e9eff6',.61,.22);
+  display.position.set(X(v),y+2.58,Z(u-w/2-.12));
+  display.rotation.y=Math.PI;
+
+  box(u-w/2-.12,v+.91,.04,.13,.31,1.05,0x243345);
+  box(u-w/2-.145,v+.91,.02,.06,.06,1.21,0xffb845);
+
+  // Sandwich panels, recessed frames and two-tone glazing on the ramp side.
+  function windowUnit(v,u,offset,d,h) {
+    box(u,v,.08,d,h,offset,0xe2e7ea);
+    box(u+.05,v,.04,d-.18,h-.18,offset+.09,0x151f2b);
+    box(u+.076,v,.018,d-.28,h-.28,offset+.14,0x405566);
+    box(u+.09,v,.014,d-.28,h*.31,offset+h*.69-.14,0x50677b);
+    if(d>1.2) box(u+.104,v+d*.19,.03,.055,h-.19,offset+.1,0x202a32);
+    box(u+.06,v,.18,d+.04,.055,offset,0xd7dde2);
+  }
+  if (!ground) {
+    const skin=floor===2?0x59626e:0x868f98;
+    box(12.17,length/2,.12,length,rise,-.2,skin);
+    for(let i=1;i<12;i++)box(12.24,i*length/12,.026,.038,rise,-.2,0x4e5964);
+    for(let i=1;i<4;i++)box(12.237,length/2,.012,length,.014,i*rise/4-.2,0x495663);
+    box(12.25,length/2,.13,length,.085,rise-.25,0x36424e);
+    for (const [v,d,h] of [[1.5,.93,1.2],[3.7,1.35,2.05],[5.3,1.35,2.05],
+      [7.8,2.32,1.13],[10.7,2.32,1.13],[13.6,2.32,1.13],[16.5,2.32,1.13],
+      [19.2,1,1.14],[21.1,1,1.14],[24.3,2.45,1.15],[27.5,2.45,1.15],
+      [30.4,1.25,2.05],[32.6,1.25,2.05]]) {
+      if (floor===3 && (v===19.2 || v===21.1)) continue;
+      windowUnit(v,12.29,1.62-h/2,d,h);
+    }
+  } else {
+    for (const v of [7.25,17.3,27.55]) {
+      box(11.94,v,.43,.43,rise-.2,0,0x868988,true);
+      box(11.94,v,.58,.58,.25,rise-.46,0x939593);
+      box(11.94,v,.52,.52,.2,0,0x646869);
+    }
+    for (const [start,end] of [[0,3.35],[27.75,34.2]]) {
+      box(12.12,(start+end)/2,.21,end-start,rise-.2,0,0x1b2430,true);
+      for(let a=start+.85;a<end-.4;a+=1.65) {
+        windowUnit(a,12.28,.1,.96,2.27);
+        windowUnit(a,12.28,4.25,.97,1.36);
+      }
+    }
   }
   const cubes=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshLambertMaterial(),boxes.length);
   boxes.forEach(({center,size,paint},i)=>{
     cubes.setMatrixAt(i,new THREE.Matrix4().makeScale(size.x,size.y,size.z).setPosition(center));
     cubes.setColorAt(i,new THREE.Color(paint));
   });
-  group.add(cubes);
+  group.add(cubes,display);
+  if (ground) return group;
   const name=banner(floor+' ПОВЕРХ  ·  СКЛАД №1','#192c41',color,6,1.12);
   name.rotation.x=-Math.PI/2;
   name.position.set(X(18),y+.03,Z(2.9));
   group.add(name);
   return group;
+}
+
+
+// Follow a nearby tread in walking mode, retaining free flight elsewhere.
+function stairHeight(plans,x,z,feet) {
+  for (const p of plans) {
+    if (!p.toggle.checked) continue;
+    const u=z-p.Z(0), v=p.X(0)-x;
+    if (u<6.18 || u>12) continue;
+    const center=p.stairs.find(c=>Math.abs(c-v)<1.42);
+    if (center===undefined) continue;
+    const flights=p.floor===2?4:2, height=p.floor===2?p.y:p.rise;
+    const step=height/flights, t=Math.max(0,Math.min(1,(u-7.4)/3.36));
+    for(let i=0;i<flights;i+=2) {
+      const level=p.y-height+step*(i+(v<center?t:2-t));
+      if (Math.abs(level-feet)<.38) return level;
+    }
+    if (t===0 && Math.abs(feet-p.y)<.38) return p.y;
+  }
+  return null;
 }

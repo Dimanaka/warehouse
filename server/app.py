@@ -33,6 +33,7 @@ ASSET_FILES = {
     "js/packing-layer.js": ROOT / "web/js/packing-layer.js",
     "js/persons-layer.js": ROOT / "web/js/persons-layer.js",
     "js/person-actions.js": ROOT / "web/js/person-actions.js",
+    "js/form-pdf.js": ROOT / "web/js/form-pdf.js",
     "js/ramps-layer.js": ROOT / "web/js/ramps-layer.js",
     "js/upper-floors.js": ROOT / "web/js/upper-floors.js",
     "js/ready-layer.js": ROOT / "web/js/ready-layer.js",

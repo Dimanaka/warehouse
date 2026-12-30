@@ -415,12 +415,12 @@ function createRampLayer(docks, wallZ, outerZ, visit, chooseCar) {
       const lintel = wallH - 4.25;
       const frame = [
         [0x283240, 0, 4.25 + lintel / 2, -0.25, 4.4, lintel, 0.5],
-        [steel, 0, 4.33, 0.19, 4.94, 0.32, 0.55],
+        [0xd9e1e5, 0, 4.33, 0.19, 4.94, 0.32, 0.55],
         [steel, 0, 0.05, -0.35, 4.4, 0.09, 1.32],
         [yellow, 0, 0.025, -1.14, 4.66, 0.03, 0.15]
       ];
       for (const side of [-1, 1]) {
-        frame.push([dark, side * 2.2, 2.14, 0.14, 0.38, 4.28, 0.52],
+        frame.push([0xd9e1e5, side * 2.2, 2.14, 0.14, 0.38, 4.28, 0.52],
           [yellow, side * 2.24, 0.65, 0.65, 0.2, 1.3, 0.2],
           [dark, side * 1.64, 0.48, 0.16, 0.36, 0.96, 0.42]);
         for (let k = 0; k < 3; k++) frame.push([dark, side * 2.24, 0.25 + k * 0.36, 0.65, 0.21, 0.14, 0.21]);
@@ -435,9 +435,9 @@ function createRampLayer(docks, wallZ, outerZ, visit, chooseCar) {
         [0xeff6ff, 0, 4.62, 1.44, 3.38, 0.06, 0.12]
       ]);
       canopy.scale.x = widthScale;
-      const shutter = [[0x74889d, 0, 2.13, -0.21, 4.4, 4.24, 0.18]];
-      for (let k = 1; k < 12; k++) shutter.push([steel, 0, k * 0.35, -0.21, 4.4, 0.035, 0.21]);
-      for (const offset of [-1.28, 0, 1.28]) shutter.push([dark, offset, 1.93, -0.21, 0.95, 0.24, 0.23]);
+      const shutter = [[0xb2bac0, 0, 2.13, -0.21, 4.4, 4.24, 0.18]];
+      for (let k = 1; k < 12; k++) shutter.push([0x8b949b, 0, k * 0.35, -0.21, 4.4, 0.017, 0.21]);
+
       const door = boxes(root, shutter);
       door.scale.x = widthScale;
       const vehicles = new Map();
