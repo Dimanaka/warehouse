@@ -1301,12 +1301,12 @@
       }));
       const westFaceX = wingDividerX - 0.15;
       // Спрощені контури сходових кліток і допоміжних приміщень.
-      const annexHeight = 6;
+      const rampReturnX = wingDividerX - 3.35;
       const annexEndZ = axis1Z + 42.25;
       const annexes = [
         [outerMinX, axis1Z+34.45, outerMinX+3.5, annexEndZ],
         [outerMinX+3.5, dockOuterZ, outerMinX+6.45, annexEndZ],
-        [wingDividerX-3.35, axis1Z+34.45, westFaceX, annexEndZ]
+        [rampReturnX, axis1Z+34.45, westFaceX, annexEndZ]
       ];
 
       const outside = (x, z) => z > outerMaxZ || z < outerMinZ || x < outerMinX ||
@@ -1329,7 +1329,7 @@
         const center = (af ? 198 : 16) + 30 * index;
         let [dx, dz] = directions[direction];
         let x = getAisleCenterX(aisle) + (col - center) * rackPairPitch / 30;
-        let z, y = 5.2;
+        let z, y = 5.2, pitchDown=null;
         if (exteriorMounts[id]) {
           [x, z] = exteriorMounts[id];
         } else if (row < 5) {
@@ -1349,15 +1349,21 @@
           // VK94, VK98 і VK109 дивляться від воріт усередину залу.
           z = dockWallZ - 0.75;
           if (id === 'VK94') {
-            x = westFaceX - 0.7;
-            y = annexHeight + 1.2;
+            // З боку залу, біля кута сходової клітки та перших воріт.
+            x = rampReturnX - .04;
+            z = dockWallZ - .35;
+            y = 5.5;
+            const angle = 48*Math.PI/180;
+            dx = -Math.cos(angle);
+            dz = -Math.sin(angle);
+            pitchDown = 53*Math.PI/180;
           }
         } else {
           z = crossNorthZ + (dz < 0 ? -0.35 : 0.55);
         }
         // VK11 looks past the first concrete pier towards the yard.
-        const pitchDown = id==='VK11' ? 34*Math.PI/180 : null;
-        if (pitchDown) {
+        if (id==='VK11') {
+          pitchDown=34*Math.PI/180;
           dx=Math.cos(.03);
           dz=Math.sin(.03);
           y=6.55;
@@ -3070,7 +3076,12 @@
           unit.add(objective);
           devices.add(unit);
           const rod = new THREE.Mesh(support, graphite);
-          if (exterior) {
+          if (id==='VK94') {
+            const wallX=floors[0].X(floors[0].stairs[0]*2);
+            rod.scale.y=wallX-x;
+            rod.rotation.z=-Math.PI/2;
+            rod.position.set((wallX+x)/2,y,z);
+          } else if (exterior) {
             const onSide = id === 'VK08' || id === 'VK07';
             const facadeZ = ['VK09','VK06','VK11'].includes(id) ? annexEndZ : dockOuterZ;
             const mount = new THREE.Vector3(onSide ? westFaceX : x, y,
@@ -3166,7 +3177,7 @@
           addWall(wallStart, dockWallZ, x - width / 2, dockOuterZ);
           wallStart = x + width / 2;
         }
-        addWall(wallStart, dockWallZ, wingDividerX-3.35, dockOuterZ);
+        addWall(wallStart, dockWallZ, rampReturnX, dockOuterZ);
         ramps.build(THREE, scene, wallH, obstacles, leasedGroup, leasedObstacles);
         for (const dock of docks) {
           if (!dock.leased) continue;
