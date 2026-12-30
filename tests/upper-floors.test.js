@@ -134,3 +134,23 @@ test('Partition returns connect at the storeroom corners', () => {
     assert.ok(plan.walls.some(([a,b,c,d])=>b===v && d===v && a<=u && c>=u));
   }
 });
+
+test('Room 8 has a solid wall to room 2 and operator doors are labelled independently',()=>{
+  const [p]=upperWing(0,3,9.5);
+  assert.ok(p.walls.some(([a,b,c,d])=>a===4.4 && b===0 && c===4.4 && d===4.6));
+  assert.ok(p.walls.some(([a,b,c,d])=>a<=4.4 && b===4.6 && c===6.15 && d===4.6));
+  const labelAt=(line,v)=>p.doors.find(d=>d.vertical && d.line===line &&
+    Math.abs(d.center-v)<.5)?.label;
+  assert.equal(labelAt(6.15,3.7),'WC');
+  assert.equal(labelAt(7.7,3.7),'Оператор');
+  assert.equal(labelAt(2.65,3.2),'Душові');
+});
+
+test('VK129 faces the rack from the opposite corner of room 2.1',()=>{
+  const [,p]=upperWing(0,3,9.5);
+  const cam=p.cameras.find(c=>c.id==='VK129');
+  assert.ok(cam.x>p.X(.4) && cam.z>p.Z(2.3));
+  const rack=new THREE.Vector3(p.X(1.78),p.y+1.05,p.Z(1.26));
+  const aim=new THREE.Vector3(cam.dx,-Math.tan(cam.pitchDown),cam.dz);
+  assert.ok(aim.angleTo(rack.sub(new THREE.Vector3(cam.x,cam.y,cam.z)))<.25);
+});

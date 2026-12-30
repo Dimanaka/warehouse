@@ -3077,7 +3077,7 @@
             label.position.y = y+.69;
             label.scale.set(1.38,1.55,1);
             // Рознести сусідні підписи, не зміщуючи самі камери.
-            const offsets = {VK114:.28,VK115:-.28,VK129:.28,VK130:-.28,VK137:.42,VK138:-.42};
+            const offsets = {VK114:.28,VK115:-.28,VK130:-.28,VK137:.42,VK138:-.42};
             label.position.x += offsets[id] || 0;
             label.traverse(o=>o.userData.cameraId=id);
             devices.add(label);
