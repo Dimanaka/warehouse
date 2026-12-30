@@ -29,6 +29,7 @@ HOME = "web/warehouse.html"
 ASSET_FILES = {
     "docs/user-guide.html": ROOT / "docs/user-guide.html",
     **{f"docs/screens/{image.name}": image for image in (ROOT / "docs/screens").glob("*.png")},
+    "js/camera-optics.js": ROOT / "web/js/camera-optics.js",
     "js/camera-streams.js": ROOT / "web/js/camera-streams.js",
     "js/packing-layer.js": ROOT / "web/js/packing-layer.js",
     "js/persons-layer.js": ROOT / "web/js/persons-layer.js",

@@ -402,7 +402,7 @@ function routeCameras(route, cameras, blocked) {
         const z = segment.z + (segment.endZ - segment.z) * t;
         const dx = x - cam.x, dz = z - cam.z;
         const range = Math.hypot(dx, dz);
-        if (range < .1 || range > 35 || dx * cam.dx + dz * cam.dz < minCos * range * norm) continue;
+        if (cam.sees ? !cam.sees(x,z) : (range < .1 || range > 35 || dx * cam.dx + dz * cam.dz < minCos * range * norm)) continue;
         if (blocked(cam, x, z)) continue;
         hits.push({cam, distance:segment.start + segment.distance * t, range});
         break search;

@@ -779,10 +779,11 @@
       <div class="section-body">
         <label for="securityCamera">Затримайте курсор на камері для перегляду відео</label>
         <div style="display:flex;gap:6px">
-          <select id="securityCamera" style="flex:1;min-width:0"><option value="">Усі камери (57)</option></select>
+          <select id="securityCamera" style="flex:1;min-width:0"><option value="">Усі камери</option></select>
           <button id="openStream" style="width:auto">Відео</button>
           <button id="showSecurityCamera" style="width:auto">Перейти</button>
         </div>
+        <small id="cameraCoverage"></small>
       </div>
     </details>
 
@@ -871,6 +872,7 @@
   <script src="./js/report-data.js"></script>
   <script src="./js/sync-client.js"></script>
   <script src="./warehouse-config.js"></script>
+  <script src="./js/camera-optics.js"></script>
   <script src="./js/camera-streams.js"></script>
   <script src="./js/works-panel.js"></script>
   <script>
@@ -1316,7 +1318,7 @@
       const exteriorMounts = {
         VK11: [wingDividerX - 28.04, annexEndZ + 0.68],
         VK10: [getAisleCenterX('G') - 1.9, dockOuterZ + 0.65],
-        VK06: [getAisleCenterX('G') - 0.6, annexEndZ + 0.65],
+        VK06: [westFaceX - .15, outerMaxZ + .65],
         VK09: [westFaceX - 0.7, annexEndZ + 0.7],
         VK08: [westFaceX - 0.7, frontBoundZ - 0.45],
         VK07: [westFaceX - 0.7, outerMaxZ + 0.65],
@@ -1329,7 +1331,7 @@
         const center = (af ? 198 : 16) + 30 * index;
         let [dx, dz] = directions[direction];
         let x = getAisleCenterX(aisle) + (col - center) * rackPairPitch / 30;
-        let z, y = 5.2, pitchDown=null;
+        let z, y = 5.2;
         if (exteriorMounts[id]) {
           [x, z] = exteriorMounts[id];
         } else if (row < 5) {
@@ -1339,7 +1341,7 @@
         } else if (id === 'VK90') {
           x = wingDividerX - 0.65;
           z = (crossNorthZ + crossSouthZ) / 2;
-          y = CONFIG.tunnelOpenLevels * CONFIG.cellH - 1.65;
+          y = CONFIG.tunnelOpenLevels * CONFIG.cellH - .45;
         } else if (id === 'VK110') {
           x = outerMinX + 1.1;
           z = crossNorthZ + CONFIG.cellW;
@@ -1353,19 +1355,12 @@
             x = rampReturnX - .04;
             z = dockWallZ - .35;
             y = 5.5;
-            const angle = 48*Math.PI/180;
-            dx = -Math.cos(angle);
-            dz = -Math.sin(angle);
-            pitchDown = 53*Math.PI/180;
           }
         } else {
           z = crossNorthZ + (dz < 0 ? -0.35 : 0.55);
         }
         // VK11 looks past the first concrete pier towards the yard.
         if (id==='VK11') {
-          pitchDown=34*Math.PI/180;
-          dx=Math.cos(.03);
-          dz=Math.sin(.03);
           y=6.55;
         }
         // Коригування за реальними ракурсами камер VK46–VK79.
@@ -1389,18 +1384,42 @@
         const exterior = outside(x, z);
         const zone = exterior ? 'Зовні' : id === 'VK90' ? 'Тунель' :
           !af && z > crossNorthZ ? 'Рампа' : 'Проїзд ' + aisle;
-        cameraSelect.add(new Option(id + ' · ' + zone + ' · ' + direction, id));
-        return { id, x, z, dx, dz, y, exterior, zone, direction, pitchDown };
+
+        return { id, x, z, dx, dz, y, exterior, zone, direction };
       });
 
       const floors = upperWing(wingDividerX, axis1Z+5*PLAN.spanZ, CONFIG.levels*CONFIG.cellH+1.8);
       const ground = document.getElementById('floor1');
       for (const plan of floors) {
         plan.toggle = document.getElementById('floor'+plan.floor);
-        for (const cam of plan.cameras)
-          cameraSelect.add(new Option(cam.id+' · '+cam.zone,cam.id));
       }
+      for (const [n,x,z,y,zone] of [
+        [53,.4,backWallZ-.12,5.2,'Задня стіна'],
+        [54,-.4,backWallZ-.12,5.2,'Задня стіна'],
+        [61,outerMinX+.75,backWallZ-.12,5.2,'Задня стіна'],
+        [75,outerMaxX-.75,frontBoundZ+.3,5.2,'Передня стіна'],
+        [88,.6,frontBoundZ+.3,5.2,'Передня стіна'],
+        [89,-.55,14.3,3.6,'Сходи'],
+        [95,-8,2.8,5.2,'Рампа']
+      ]) securityCameras.push({id:'VK'+n,x,z,y,zone,exterior:false});
       const allCameras = securityCameras.concat(...floors.map(f=>f.cameras));
+      for (const cam of allCameras)
+        cameraOptics.apply(cam, floors.find(f=>f.floor===cam.floor)?.y || 0);
+      const feeds = Object.keys(cameraOptics.profiles);
+      cameraSelect.options[0].textContent = 'Усі камери ('+feeds.length+')';
+      for (const n of feeds) {
+        const id = 'VK'+n.padStart(2,'0');
+        const cam = allCameras.find(c=>c.id===id);
+        cameraSelect.add(new Option(id+' · '+(cam ? cam.zone+' · '+(cam.direction || 'огляд закритий') : 'Поза моделлю'),id));
+      }
+      function describeCamera(id) {
+        const cam = allCameras.find(c=>c.id===id);
+        document.getElementById('showSecurityCamera').disabled = !!id && !cam;
+        document.getElementById('cameraCoverage').textContent = !id ? '' : !cam ? 'Поза моделлю · доступ через «Відео»' :
+          !cam.sees ? 'Кадр перекритий. Покриття не підтверджено.' :
+          'Оцінка · огляд '+cam.fov+'° · нахил '+cam.tilt+'° · до '+cam.range+' м · на висоті 1,5 м';
+      }
+      let coverageCache;
       const visibleCameras = () => (ground.checked ? securityCameras : [])
         .concat(...floors.filter(f=>f.toggle.checked).map(f=>f.cameras));
       const floorInputs = [ground,...floors.map(f=>f.toggle)];
@@ -1477,6 +1496,7 @@
         if (!id) return showToast('Виберіть камеру зі списку');
         const url = cameraStreams(id);
         cameraSelect.value = id;
+        describeCamera(id);
         if (!url) return showToast('Немає параметрів для ' + id);
         if (document.pointerLockElement) document.exitPointerLock();
         window.open(url, '_blank', 'noopener,noreferrer');
@@ -1485,18 +1505,77 @@
       }
       document.getElementById('openStream').addEventListener('click', () => openStream(cameraSelect.value));
 
+      function cameraBlocker(plan) {
+        // Test the physical racks even when their display is switched off.
+        const ray = hasThree && new THREE.Ray();
+        const point = hasThree && new THREE.Vector3();
+        const walls = plan ? plan.bounds : obstacles.concat(showLeased.checked ? leasedObstacles : closedObstacles);
+        function blocked(cam, x, z) {
+          if (!ray) return false;
+          ray.origin.set(cam.x,cam.y,cam.z);
+          ray.direction.set(x-cam.x,(plan?.y || 0)+1.5-cam.y,z-cam.z);
+          const lengthSq = ray.direction.lengthSq();
+          ray.direction.normalize();
+          const crosses = box => !box.containsPoint(ray.origin) && ray.intersectBox(box,point) &&
+            point.distanceToSquared(ray.origin) < lengthSq;
+          if (walls.some(crosses)) return true;
+          if (plan) return false;
+          for (const row of rackRows.values()) {
+            if (ray.intersectsBox(row.bounds) && row.cells.some(cell => crosses(cell.bounds))) return true;
+          }
+          return false;
+        }
+        return blocked;
+      }
+
+      // Cache contiguous horizontal strips so minimap redraws need no ray tests.
+      function drawCoverage(ctx,cam,mapX,mapZ,scale) {
+        if (!cam?.sees) return;
+        const step=.4;
+        if (coverageCache?.cam!==cam || coverageCache.leased!==showLeased.checked) {
+          const blocked=cameraBlocker(floors.find(f=>f.floor===cam.floor));
+          const strips=[];
+          const r=Math.ceil(cam.range/step);
+          for (let j=-r;j<=r;j++) {
+            const z=cam.z+j*step;
+            let start=null;
+            for (let i=-r;i<=r+1;i++) {
+              const x=cam.x+i*step;
+              if (cam.sees(x,z) && !blocked(cam,x,z)) {
+                if (start===null) start=x;
+              } else if (start!==null) {
+                strips.push([start-step/2,z-step/2,x-start]);
+                start=null;
+              }
+            }
+          }
+          coverageCache={cam,leased:showLeased.checked,strips};
+        }
+        ctx.save();
+        ctx.fillStyle='rgba(255,193,45,.38)';
+        ctx.beginPath();
+        for (const [x,z,width] of coverageCache.strips) ctx.rect(mapX(x),mapZ(z),width*scale,step*scale);
+        ctx.fill();
+        ctx.restore();
+      }
+
       function locateSecurityCamera() {
+        describeCamera(cameraSelect.value);
+        if (camera) { camera.zoom=1; camera.updateProjectionMatrix(); }
         const cam = allCameras.find(c => c.id === cameraSelect.value);
         if (cam && camera) {
+          if (!showCameras.checked) showCameras.click();
           const plan = floors.find(f=>f.floor===cam.floor);
           (plan?.toggle || ground).checked = true;
           refreshFloors();
           const { x, y, z, dx, dz } = cam;
-          if (cam.pitchDown) {
+          if (cam.sees) {
             const eyeY=y-.45*Math.sin(cam.pitchDown);
             const advance=.45*Math.cos(cam.pitchDown);
             setCameraLook(x+dx*advance,eyeY,z+dz*advance,
               x+dx*12,y-12*Math.tan(cam.pitchDown),z+dz*12);
+            camera.zoom = Math.tan(camera.fov*Math.PI/360)*Math.min(1,camera.aspect*9/16)/cam.tanV;
+            camera.updateProjectionMatrix();
           } else {
             setCameraLook(x + dx * 0.45, y, z + dz * 0.45, x + dx * 12, (plan?.y || 0)+1.5, z + dz * 12);
           }
@@ -1751,24 +1830,7 @@
           note.textContent = 'Між цими подіями місце працівника на плані не змінилося.';
           return;
         }
-        // Test the physical racks even when their display is switched off.
-        const ray = hasThree && new THREE.Ray();
-        const point = hasThree && new THREE.Vector3();
-        const walls = obstacles.concat(showLeased.checked ? leasedObstacles : closedObstacles);
-        function blocked(cam, x, z) {
-          if (!ray) return false;
-          ray.origin.set(cam.x,cam.y,cam.z);
-          ray.direction.set(x-cam.x,1.5-cam.y,z-cam.z);
-          const lengthSq = ray.direction.lengthSq();
-          ray.direction.normalize();
-          const crosses = box => !box.containsPoint(ray.origin) && ray.intersectBox(box,point) &&
-            point.distanceToSquared(ray.origin) < lengthSq;
-          if (walls.some(crosses)) return true;
-          for (const row of rackRows.values()) {
-            if (ray.intersectsBox(row.bounds) && row.cells.some(cell => crosses(cell.bounds))) return true;
-          }
-          return false;
-        }
+        const blocked = cameraBlocker();
         const matches = routeCameras(trip.route, securityCameras, blocked);
         const start = trip.previous.stamp, end = trip.current.stamp;
         const validTimes = Number.isFinite(start) && Number.isFinite(end) && (single || end > start);
@@ -2511,6 +2573,8 @@
         if (!hasThree || !camera) return;
         if (posY < floors[0].y && !ground.checked) ground.click();
         endNetworkOverview();
+        camera.zoom=1;
+        camera.updateProjectionMatrix();
         camera.position.set(posX, posY, posZ);
         const tmpCam = camera.clone();
         tmpCam.lookAt(new THREE.Vector3(lookX, lookY, lookZ));
@@ -2800,6 +2864,8 @@
         // Стрілка показує напрямок об’єктива.
         ctx.canvas.cameraMarkers = [];
         const selected = cameraSelect.value;
+        if (showCameras.checked && selected)
+          drawCoverage(ctx,visibleCameras().find(c=>c.id===selected),mapX,mapZ,scale);
         for (const cam of showCameras.checked ? visibleCameras() : []) {
           const active = cam.id === selected;
           const size = active ? 8 : detailed ? 5 : 3;
@@ -3083,9 +3149,9 @@
             rod.position.set((wallX+x)/2,y,z);
           } else if (exterior) {
             const onSide = id === 'VK08' || id === 'VK07';
-            const facadeZ = ['VK09','VK06','VK11'].includes(id) ? annexEndZ : dockOuterZ;
+            const facadeZ = ['VK09','VK11'].includes(id) ? annexEndZ : dockOuterZ;
             const mount = new THREE.Vector3(onSide ? westFaceX : x, y,
-              onSide ? Math.min(z, outerMaxZ) : id === 'VK04' ? outerMaxZ : facadeZ);
+              onSide ? Math.min(z, outerMaxZ) : ['VK04','VK06'].includes(id) ? outerMaxZ : facadeZ);
             rod.scale.y = mount.distanceTo(unit.position);
             rod.position.copy(unit.position).lerp(mount, 0.5);
             rod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), mount.sub(unit.position).normalize());
